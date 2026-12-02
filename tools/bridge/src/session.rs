@@ -1,4 +1,4 @@
-use crate::parse_beca_midi_line;
+use crate::parser::parse_midi_line;
 use crate::routing::{validate_routes, MidiRoute, MidiRouter, RoutedPacket};
 use anyhow::{anyhow, Context, Result};
 use midir::{MidiOutput, MidiOutputConnection};
@@ -20,6 +20,7 @@ pub struct SessionStatus {
     pub connected: bool,
     pub serial_port: String,
     pub routes: Vec<MidiRoute>,
+    pub midi_layers: bool,
     pub packets: u64,
     pub issue: Option<String>,
 }
@@ -34,6 +35,7 @@ type Reply = mpsc::SyncSender<Result<Value>>;
 enum Action {
     Serial(String, String),
     Routes(Vec<MidiRoute>),
+    MidiLayers(bool),
     Panic,
     Stop,
 }
@@ -71,6 +73,7 @@ impl BridgeSession {
             connected: false,
             serial_port: serial_port.clone(),
             routes: routes.clone(),
+            midi_layers: false,
             packets: 0,
             issue: None,
         }));
@@ -83,7 +86,7 @@ impl BridgeSession {
                 let result = (|| -> Result<()> {
                     let mut outputs = Outputs::default();
                     outputs.prepare(&routes)?;
-                    let port = connect_port(&serial_port)?;
+                    let port = connect_port(&serial_port, false)?;
                     let _ = started_tx.send(Ok(()));
                     worker(
                         port,
@@ -160,6 +163,9 @@ impl BridgeSession {
     pub fn update_routes(&self, routes: Vec<MidiRoute>) -> Result<Value> {
         validate_routes(&routes)?;
         self.call(Action::Routes(routes), Duration::from_secs(4))
+    }
+    pub fn set_midi_layers(&self, enabled: bool) -> Result<Value> {
+        self.call(Action::MidiLayers(enabled), Duration::from_secs(3))
     }
     pub fn panic(&self) -> Result<Value> {
         self.call(Action::Panic, Duration::from_secs(3))
@@ -308,7 +314,48 @@ impl Outputs {
     }
 }
 
-fn connect_port(name: &str) -> Result<Box<dyn SerialPort>> {
+struct DevicePort {
+    serial: Box<dyn SerialPort>,
+    supports_layers: bool,
+}
+
+fn read_reply(port: &mut dyn SerialPort, tag: &str) -> Result<Value> {
+    let prefix = format!("@R {tag} ");
+    let mut frames = LineFrames::default();
+    let mut buf = [0u8; 1024];
+    let end = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < end {
+        match port.read(&mut buf) {
+            Ok(n) => {
+                for line in frames.push(&buf[..n]) {
+                    if let Some(body) = line.strip_prefix(&prefix) {
+                        return Ok(serde_json::from_str(body)?);
+                    }
+                }
+            }
+            Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Err(anyhow!("BECA did not answer {tag}."))
+}
+
+fn layers_command(enabled: bool) -> &'static [u8] {
+    if enabled {
+        b"@C MIDI_LAYERS 1\n"
+    } else {
+        b"@C MIDI_LAYERS 0\n"
+    }
+}
+
+fn check_layers_reply(reply: Value, enabled: bool) -> Result<Value> {
+    if reply["enabled"].as_bool() != Some(enabled) {
+        return Err(anyhow!("BECA did not confirm the MIDI layer change."));
+    }
+    Ok(reply)
+}
+
+fn connect_port(name: &str, layers: bool) -> Result<DevicePort> {
     let mut port = serialport::new(name, 115200)
         .timeout(Duration::from_millis(8))
         .dtr_on_open(false)
@@ -317,23 +364,41 @@ fn connect_port(name: &str) -> Result<Box<dyn SerialPort>> {
     thread::sleep(Duration::from_millis(160));
     port.clear(serialport::ClearBuffer::Input)?;
     port.write_all(b"@C PING\n")?;
-    let mut frames = LineFrames::default();
-    let mut buf = [0u8; 1024];
-    let end = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < end {
-        match port.read(&mut buf) {
-            Ok(n) => {
-                for line in frames.push(&buf[..n]) {
-                    if line.starts_with("@R PING ") {
-                        return Ok(port);
-                    }
-                }
-            }
-            Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {}
-            Err(e) => return Err(e.into()),
+    let reply = read_reply(port.as_mut(), "PING")?;
+    let supports_layers = reply["midi_layers"].as_bool() == Some(true);
+    if layers {
+        if !supports_layers {
+            return Err(anyhow!(
+                "Install BECA firmware with 4-channel MIDI support."
+            ));
         }
+        port.write_all(layers_command(true))?;
+        check_layers_reply(read_reply(port.as_mut(), "MIDI_LAYERS")?, true)?;
     }
-    Err(anyhow!("BECA did not answer the serial handshake."))
+    Ok(DevicePort {
+        serial: port,
+        supports_layers,
+    })
+}
+
+fn active_routes(routes: &[MidiRoute], layers: bool) -> Vec<MidiRoute> {
+    if !layers {
+        return routes.to_vec();
+    }
+    let mut seen = BTreeSet::new();
+    routes
+        .iter()
+        .filter(|r| r.enabled && seen.insert(&r.port))
+        .map(|r| MidiRoute::full(&r.id, &r.port, false))
+        .collect()
+}
+
+fn route_midi_line(router: &mut MidiRouter, line: &str, layers: bool) -> Vec<RoutedPacket> {
+    if layers && line == "@L RESET" {
+        return router.panic();
+    }
+    let prefix = if layers { "@L " } else { "@M " };
+    parse_midi_line(line, prefix).map_or_else(Vec::new, |p| router.route(&p))
 }
 
 fn emit(events: &Events, event: &str, state: &str, detail: &str) {
@@ -344,9 +409,9 @@ fn emit(events: &Events, event: &str, state: &str, detail: &str) {
     });
 }
 fn worker(
-    initial_port: Box<dyn SerialPort>,
+    initial_port: DevicePort,
     mut outputs: Outputs,
-    routes: Vec<MidiRoute>,
+    mut routes: Vec<MidiRoute>,
     serial_name: &str,
     rx: mpsc::Receiver<Command>,
     status: &Arc<Mutex<SessionStatus>>,
@@ -354,7 +419,8 @@ fn worker(
     events: &Events,
 ) -> Result<()> {
     let mut port = Some(initial_port);
-    let mut router = MidiRouter::new(routes);
+    let mut router = MidiRouter::new(routes.clone());
+    let mut layers = false;
     let mut frames = LineFrames::default();
     let mut pending: Option<Command> = None;
     let mut waiting = VecDeque::<Command>::new();
@@ -386,6 +452,9 @@ fn worker(
                 let c = waiting.remove(index).unwrap();
                 let cleanup = outputs.send(router.panic()).map(|_| json!({"ok":true}));
                 if matches!(c.action, Action::Stop) {
+                    if let Some(p) = port.as_mut().filter(|_| layers) {
+                        let _ = p.serial.write_all(layers_command(false));
+                    }
                     stop_reply = Some(c.reply);
                     break;
                 }
@@ -400,19 +469,48 @@ fn worker(
                         continue;
                     }
                     match &c.action {
-                        Action::Routes(routes) => {
-                            let reply = outputs.prepare(routes).and_then(|_| {
+                        Action::Routes(next) => {
+                            let reply = outputs.prepare(next).and_then(|_| {
                                 outputs.send(router.panic())?;
-                                outputs.retain(routes);
-                                router.routes = routes.clone();
+                                outputs.retain(next);
+                                routes.clone_from(next);
+                                router.routes = active_routes(&routes, layers);
                                 status.lock().unwrap().routes = routes.clone();
                                 Ok(json!({"ok":true,"routes":routes}))
                             });
                             let _ = c.reply.send(reply);
                         }
+                        Action::MidiLayers(enabled) => match port.as_mut() {
+                            _ if *enabled == layers => {
+                                let _ = c.reply.send(Ok(json!({"enabled":layers})));
+                            }
+                            Some(p) if p.supports_layers => {
+                                p.serial
+                                    .write_all(layers_command(*enabled))
+                                    .context("MIDI layer command write failed")?;
+                                pending = Some(c);
+                            }
+                            Some(_) => {
+                                let _ = c.reply.send(Err(anyhow!(
+                                    "Install BECA firmware with 4-channel MIDI support."
+                                )));
+                            }
+                            None if !*enabled => {
+                                layers = false;
+                                router.routes = active_routes(&routes, layers);
+                                status.lock().unwrap().midi_layers = false;
+                                let _ = c.reply.send(Ok(json!({"enabled":false})));
+                            }
+                            None => {
+                                let _ = c
+                                    .reply
+                                    .send(Err(anyhow!("Wait for BECA to reconnect over USB.")));
+                            }
+                        },
                         Action::Serial(command, _) => {
                             if let Some(p) = port.as_mut() {
-                                p.write_all(format!("{command}\n").as_bytes())
+                                p.serial
+                                    .write_all(format!("{command}\n").as_bytes())
                                     .context("serial command write failed")?;
                                 pending = Some(c);
                             } else {
@@ -427,7 +525,7 @@ fn worker(
             }
             if port.is_none() {
                 if Instant::now() >= next_connect {
-                    if let Ok(p) = connect_port(serial_name) {
+                    if let Ok(p) = connect_port(serial_name, layers) {
                         port = Some(p);
                         frames = LineFrames::default();
                         let mut s = status.lock().unwrap();
@@ -455,25 +553,49 @@ fn worker(
                     Some("Device reply timed out; requests will not be replayed.".to_string());
             }
             if Instant::now() >= next_heartbeat {
-                if let Err(e) = port.as_mut().unwrap().write_all(b"@C SERIAL_HOST\n") {
+                let heartbeat: &[u8] = if layers
+                    && !pending
+                        .as_ref()
+                        .is_some_and(|c| matches!(c.action, Action::MidiLayers(false)))
+                {
+                    b"@C SERIAL_HOST 4\n"
+                } else {
+                    b"@C SERIAL_HOST\n"
+                };
+                if let Err(e) = port.as_mut().unwrap().serial.write_all(heartbeat) {
                     failure = Some(e.to_string());
                 }
                 next_heartbeat = Instant::now() + Duration::from_millis(750);
             }
-            match port.as_mut().unwrap().read(&mut buf) {
+            match port.as_mut().unwrap().serial.read(&mut buf) {
                 Ok(n) => {
                     for line in frames.push(&buf[..n]) {
-                        if let Some(packet) = parse_beca_midi_line(&line) {
-                            let sent = outputs.send(router.route(&packet))?;
-                            status.lock().unwrap().packets += sent;
-                        } else if let Some(c) = &pending {
-                            if let Action::Serial(_, tag) = &c.action {
-                                let prefix = format!("@R {tag} ");
-                                if let Some(body) = line.strip_prefix(&prefix) {
-                                    let reply = serde_json::from_str::<Value>(body)
-                                        .map_err(anyhow::Error::from);
-                                    let _ = pending.take().unwrap().reply.send(reply);
+                        let packets = route_midi_line(&mut router, &line, layers);
+                        if !packets.is_empty() {
+                            status.lock().unwrap().packets += outputs.send(packets)?;
+                        }
+                        if let Some(c) = &pending {
+                            let tag = match &c.action {
+                                Action::Serial(_, tag) => tag,
+                                Action::MidiLayers(_) => "MIDI_LAYERS",
+                                _ => unreachable!("only serial requests wait for a reply"),
+                            };
+                            let prefix = format!("@R {tag} ");
+                            if let Some(body) = line.strip_prefix(&prefix) {
+                                let c = pending.take().unwrap();
+                                let mut reply = serde_json::from_str::<Value>(body)
+                                    .map_err(anyhow::Error::from);
+                                if let Action::MidiLayers(enabled) = c.action {
+                                    reply =
+                                        reply.and_then(|reply| check_layers_reply(reply, enabled));
+                                    if reply.is_ok() {
+                                        outputs.send(router.panic())?;
+                                        layers = enabled;
+                                        router.routes = active_routes(&routes, layers);
+                                        status.lock().unwrap().midi_layers = layers;
+                                    }
                                 }
+                                let _ = c.reply.send(reply);
                             }
                         }
                     }
@@ -561,5 +683,38 @@ mod tests {
         assert!(validate_control_command("@C SET cutoff 900\n@C WIFI_FORGET", "SET").is_err());
         assert!(validate_control_command("@C WIFI_FORGET", "WIFI_FORGET").is_err());
         assert!(validate_control_command("@C STATE", "SET").is_err());
+    }
+
+    #[test]
+    fn layers_keep_four_channels_and_release_each_voice_on_reset() {
+        let mut split = MidiRoute::full("split", "DAW", false);
+        split.input_channel = 10;
+        split.output_channel = 12;
+        split.transpose = 12;
+        let routes = vec![split, MidiRoute::full("duplicate", "DAW", false)];
+        let mut router = MidiRouter::new(active_routes(&routes, true));
+
+        assert_eq!(router.routes.len(), 1);
+        assert!(route_midi_line(&mut router, "@M 99 3C 64", true).is_empty());
+        for channel in 0..4 {
+            let frame = format!("@L {:02X} 3C 64", 0x90 | channel);
+            let out = route_midi_line(&mut router, &frame, true);
+            assert_eq!(out.len(), 1);
+            assert_eq!(out[0].1.as_bytes(), [0x90 | channel, 60, 100]);
+        }
+        let before_reset = route_midi_line(&mut router, "@L 81 3C 00", true);
+        assert_eq!(before_reset[0].1.as_bytes(), [0x81, 60, 0]);
+        let released: Vec<_> = route_midi_line(&mut router, "@L RESET", true)
+            .into_iter()
+            .filter(|(_, p)| p.status & 0xF0 == 0x80)
+            .map(|(_, p)| p.status)
+            .collect();
+        assert_eq!(released, [0x80, 0x82, 0x83]);
+        assert!(route_midi_line(&mut router, "@L RESET", true).is_empty());
+
+        router.routes = active_routes(&routes[..1], false);
+        assert!(route_midi_line(&mut router, "@L 93 3C 64", false).is_empty());
+        let legacy = route_midi_line(&mut router, "@M 99 3C 64", false);
+        assert_eq!(legacy[0].1.as_bytes(), [0x9B, 72, 100]);
     }
 }

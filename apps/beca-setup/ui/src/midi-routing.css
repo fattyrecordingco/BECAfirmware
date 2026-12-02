@@ -20,6 +20,11 @@
 .midi-route input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--accent); margin: 0; }
 .midi-routing-status { min-height: 16px; font-size: 10px; line-height: 1.5; }
 .midi-routing-help { font-size: 9px; line-height: 1.6; color: var(--muted-text); margin-bottom: 0; }
+.midi-routing .midi-layers-toggle { display: flex; align-items: center; gap: 8px; width: fit-content; min-height: 44px; margin: 0; font-size: 12px; }
+.midi-routing .midi-layers-toggle input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+.midi-routing .midi-layers-toggle input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.midi-routing[data-layers="true"] .midi-route :is(.midi-route-input_channel, .midi-route-output_channel, .midi-route-note_min, .midi-route-note_max, .midi-route-transpose, .midi-route-microfreak) { display: none; }
+.midi-routing[data-layers="true"] .midi-route .performance-button { grid-column: 1 / -1; justify-self: end; }
 @media (max-width: 1200px) {
   .midi-route { grid-template-columns: 28px 1.2fr 1.8fr 1fr 1fr; }
   .midi-route-note_min { grid-column: 2; }

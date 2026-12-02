@@ -242,12 +242,78 @@ static inline void serialJsonMidiEvent(uint8_t note, uint8_t vel, uint8_t ch, bo
   if (n > 0) serialTryWrite(line, (size_t)n);
 }
 
-static inline bool serialMidiSend3(uint8_t st, uint8_t d1, uint8_t d2) {
+static inline bool serialMidiSend3(uint8_t st, uint8_t d1, uint8_t d2, char stream = 'M') {
   if (!serialMidiAllowed()) return false;
   char line[24];
-  int n = snprintf(line, sizeof(line), "@M %02X %02X %02X\n", st, d1 & 0x7F, d2 & 0x7F);
+  int n = snprintf(line, sizeof(line), "@%c %02X %02X %02X\n", stream, st, d1 & 0x7F, d2 & 0x7F);
   return n > 0 && serialTryWrite(line, (size_t)n);
 }
+
+#ifndef BECA_USB_MIDI_LAYERS
+#define BECA_USB_MIDI_LAYERS 1
+#endif
+
+#if BECA_USB_MIDI_LAYERS
+struct LayerNote {
+  uint32_t offAt;
+  uint8_t note, channel;
+};
+static LayerNote gLayerNotes[64];
+static uint32_t gMidiLayersUntilMs = 0;
+static bool gMidiLayersEnabled = false;
+static bool gLayerResetPending = false;
+
+static inline bool serialLayersActive() {
+  return gMidiLayersEnabled && (int32_t)(millis() - gMidiLayersUntilMs) < 0 && midiOutIsSerial();
+}
+
+static inline void clearSerialLayers() {
+  if (!gMidiLayersEnabled) return;
+  for (auto &q : gLayerNotes) q.channel = 0;
+  gLayerResetPending = true;
+}
+
+static inline void serviceSerialLayers() {
+  if (!gMidiLayersEnabled) return;
+  const uint32_t now = millis();
+  if ((int32_t)(now - gMidiLayersUntilMs) >= 0) {
+    clearSerialLayers();
+    gMidiLayersEnabled = false;
+    return;
+  }
+  if (gLayerResetPending) {
+    if (serialTryWrite("@L RESET\n", 9)) gLayerResetPending = false;
+    return;
+  }
+  for (auto &q : gLayerNotes) {
+    if (q.channel && (int32_t)(now - q.offAt) >= 0) {
+      if (!serialMidiSend3(0x80 | (q.channel - 1), q.note, 0, 'L')) break;
+      q.channel = 0;
+    }
+  }
+}
+
+static inline bool sendSerialLayerNote(uint8_t note, uint8_t vel, uint8_t channel, uint16_t gateMs) {
+  if (gLayerResetPending || ioMuteActive()) return false;
+  LayerNote* slot = nullptr;
+  for (auto &q : gLayerNotes) {
+    if (q.channel == channel && q.note == note) {
+      if (!serialMidiSend3(0x80 | (channel - 1), note, 0, 'L')) return false;
+      q.channel = 0;
+      slot = &q;
+      break;
+    }
+    if (!q.channel && !slot) slot = &q;
+  }
+  if (!slot || !serialMidiSend3(0x90 | (channel - 1), note, vel, 'L')) return false;
+  *slot = {millis() + gateMs, note, channel};
+  return true;
+}
+#else
+static inline bool serialLayersActive() { return false; }
+static inline void clearSerialLayers() {}
+static inline void serviceSerialLayers() {}
+#endif
 
 static inline void midiSendNoteOn(uint8_t note, uint8_t vel, uint8_t ch) {
   uint8_t status = 0x90 | ((ch - 1) & 0x0F);
@@ -290,6 +356,7 @@ static inline void midiSendControlChange(uint8_t cc, uint8_t val, uint8_t ch) {
 }
 
 static inline void allNotesOffBothTransports() {
+  clearSerialLayers();
   for (uint8_t ch = 1; ch <= 16; ++ch) {
     browserMidiPush((uint8_t)(0xB0 | ((ch - 1) & 0x0F)), 123, 0);
     MIDI.sendControlChange(123, 0, ch);
@@ -1056,8 +1123,19 @@ static inline void sendMelodic(uint8_t note, uint8_t vel = 96, uint8_t ch = 1, u
   if (until > gHoldUntilMs) gHoldUntilMs = until;
 }
 
+static inline void sendModeMelodic(Mode mode, bool layers, uint8_t note, uint8_t vel, uint16_t gateMs) {
+  if (!layers || mode == gMode) sendMelodic(note, vel, 1, gateMs);
+#if BECA_USB_MIDI_LAYERS
+  if (layers) {
+    const uint8_t channel = mode == MODE_CHORD ? 2 : mode == MODE_ARP ? 3 : 1;
+    if (humanize) gateMs = (uint16_t)constrain((int)gateMs + (int)random(-12, 12), 50, 600);
+    sendSerialLayerNote(note, vel, channel, gateMs);
+  }
+#endif
+}
+
 // drums also light drum-grid + extend hold window (for feel)
-static inline void sendDrum(uint8_t note, uint8_t vel = 110, uint16_t gateMs = 60) {
+static inline void sendDrum(uint8_t note, uint8_t vel = 110, uint16_t gateMs = 60, bool layers = false) {
   if (ioMuteActive()) return;
   if (!drumsAllowedForCurrentOutput()) return;
   int8_t part = drumPartFromNote(note);
@@ -1065,6 +1143,11 @@ static inline void sendDrum(uint8_t note, uint8_t vel = 110, uint16_t gateMs = 6
     // respect selection mask
     if (((uint8_t)drumSelMask & (1u << (uint8_t)part)) == 0) return;
   }
+
+#if BECA_USB_MIDI_LAYERS
+  if (layers) sendSerialLayerNote(note, vel, 4, gateMs);
+#endif
+  if (layers && gMode != MODE_DRUM) return;
 
   uiQueueHeldNote(note, gateMs);
   if (midiOutReady() && queueNoteOff(note, DRUM_CH, gateMs)) {
@@ -2267,6 +2350,7 @@ const uint16_t TRIG_REARM_MS     = 55;
 float   restProb     = 0.12f;
 bool    avoidRepeats = false;
 uint8_t lastMidiOut  = 255;
+uint8_t lastLayerNote = 255;
 
 volatile bool    gPlantArmed  = false;
 volatile uint8_t gPlantVel    = 96;
@@ -2556,22 +2640,23 @@ static inline uint16_t melodicGateMs(float mult = 0.90f) {
 }
 
 // -------------------- Internal steps --------------------
-static inline void stepNOTE_internal() {
+static inline void stepNOTE_internal(bool layers) {
   const int* S; int len; getScaleArr(S, len);
   if (random(100) < (int)(restProb * 100.0f)) return;
 
   uint8_t note = buildMidiFromBins(heldDegIdx, heldOctIdx);
-  if (avoidRepeats && lastMidiOut == note && len > 1) {
+  if (avoidRepeats && (layers ? lastLayerNote : lastMidiOut) == note && len > 1) {
     int alt = constrain(heldDegIdx + (random(0, 2) ? 1 : -1), 0, len - 1);
     note = buildMidiFromBins(alt, heldOctIdx);
   }
 
   uint8_t vel = (uint8_t)constrain((int)(56 + 70 * lastEnergy), 40, 127);
-  sendMelodic(note, vel, 1, gateFromStep(0.90f));
-  lastMidiOut = note;
+  sendModeMelodic(MODE_NOTE, layers, note, vel, gateFromStep(0.90f));
+  if (!layers || gMode == MODE_NOTE) lastMidiOut = note;
+  if (layers) lastLayerNote = note;
 }
 
-static inline void stepARP_internal() {
+static inline void stepARP_internal(bool layers) {
   const int* S; int len; getScaleArr(S, len);
   int baseDeg = heldDegIdx;
   static int dir = 1, pos = 0;
@@ -2582,11 +2667,11 @@ static inline void stepARP_internal() {
   int d = constrain(baseDeg + pos, 0, len - 1);
   uint8_t note = buildMidiFromBins(d, heldOctIdx);
   uint8_t vel  = (uint8_t)constrain((int)(56 + 70 * lastEnergy), 40, 127);
-  sendMelodic(note, vel, 1, gateFromStep(0.90f));
-  lastMidiOut = note;
+  sendModeMelodic(MODE_ARP, layers, note, vel, gateFromStep(0.90f));
+  if (!layers || gMode == MODE_ARP) lastMidiOut = note;
 }
 
-static inline void stepCHORD_internal() {
+static inline void stepCHORD_internal(bool layers) {
   const int* S; int len; getScaleArr(S, len);
 
   uint8_t step = T.stepInBar;
@@ -2603,20 +2688,25 @@ static inline void stepCHORD_internal() {
     int deg = (heldDegIdx + chordDegrees[i]) % len;
     uint8_t note = buildMidiFromBins(deg, heldOctIdx);
     if (i >= 2) note = clampToC1B8((uint8_t)constrain((int)note + 12, 24, 119));
-    sendMelodic(note, vel, 1,
+    sendModeMelodic(MODE_CHORD, layers, note, vel,
       (uint16_t)constrain((int)((float)T.stepMs * (float)T.stepsPerBar * 0.85f), 180, 1200)
     );
-    lastMidiOut = note;
+    if (!layers || gMode == MODE_CHORD) lastMidiOut = note;
   }
 }
 
-static inline void stepDRUM_internal() {
+static inline void stepDRUM_internal(bool layers) {
   if (!drumsAllowedForCurrentOutput()) {
-    stepNOTE_internal();
+    stepNOTE_internal(false);
     return;
   }
-  float fd, fo, e; uint8_t vel;
-  samplePlant(fd, fo, vel, e);
+  float e = gFeatEnergy;
+  uint8_t vel = gFeatVel;
+  if (gMode == MODE_DRUM) {
+    float fd, fo;
+    samplePlant(fd, fo, vel, e);
+  }
+  const auto hit = [layers](uint8_t note, uint8_t velocity) { sendDrum(note, velocity, 60, layers); };
 
   uint8_t b = T.stepInBar % max<uint8_t>(T.stepsPerBar, 1);
 
@@ -2624,35 +2714,27 @@ static inline void stepDRUM_internal() {
   uint8_t snareVel = (uint8_t)max((int)70, (int)((uint8_t)(vel * 0.9f)));
 
   // Core backbeat
-  if (b == 0) sendDrum(DR_KICK, kickVel);
+  if (b == 0) hit(DR_KICK, kickVel);
 
   if ((T.stepsPerBar % 2 == 0 && b == T.stepsPerBar / 2) ||
       (T.stepsPerBar % 2 == 1 && b == T.stepsPerBar - 1))
-    sendDrum(DR_SNARE, snareVel);
+    hit(DR_SNARE, snareVel);
 
   // Hats: closed on most steps, open on energy peaks
-  if (e > 0.72f && (b % 4 == 2)) sendDrum(DR_OHH, (uint8_t)constrain((int)(55 + 55*e), 55, 120));
-  else sendDrum(DR_CHH, (uint8_t)(58 + (b % 2 ? 12 : 0)));
+  if (e > 0.72f && (b % 4 == 2)) hit(DR_OHH, (uint8_t)constrain((int)(55 + 55*e), 55, 120));
+  else hit(DR_CHH, (uint8_t)(58 + (b % 2 ? 12 : 0)));
 
-  if (gTS.triplet && (b == ((T.stepsPerBar * 2) / 3))) sendDrum(DR_CHH, 52);
+  if (gTS.triplet && (b == ((T.stepsPerBar * 2) / 3))) hit(DR_CHH, 52);
 
   // Fills: toms + cymbals near bar-end if energy high
-  if (e > 0.62f && b == T.stepsPerBar - 2) sendDrum(DR_TOM1, vel);
-  if (e > 0.68f && b == T.stepsPerBar - 1) sendDrum(DR_TOM2, vel);
+  if (e > 0.62f && b == T.stepsPerBar - 2) hit(DR_TOM1, vel);
+  if (e > 0.68f && b == T.stepsPerBar - 1) hit(DR_TOM2, vel);
 
-  if (e > 0.78f && b == 0) sendDrum(DR_CRASH, (uint8_t)constrain((int)(70 + 40*e), 70, 127));
-  if (e > 0.70f && (b % 4 == 0)) sendDrum(DR_RIDE, (uint8_t)constrain((int)(55 + 35*e), 55, 110));
+  if (e > 0.78f && b == 0) hit(DR_CRASH, (uint8_t)constrain((int)(70 + 40*e), 70, 127));
+  if (e > 0.70f && (b % 4 == 0)) hit(DR_RIDE, (uint8_t)constrain((int)(55 + 35*e), 55, 110));
 }
 
-static inline void step_fromPlantTrigger() {
-  if (!plantJackConnected()) {
-    gPlantArmed = false;
-    return;
-  }
-  if (!gPlantArmed) return;
-  activeClear();
-  gPlantArmed = false;
-
+static inline void playPlantMode(Mode mode, bool layers) {
   const int* S; int len; getScaleArr(S, len);
   (void)S;
 
@@ -2663,10 +2745,10 @@ static inline void step_fromPlantTrigger() {
 
   uint16_t gate = (uint16_t)constrain((int)(120 + 480 * energ), 80, 700);
 
-  switch (gMode) {
+  switch (mode) {
     case MODE_NOTE:
-      sendMelodic(note, vel, 1, gate);
-      lastMidiOut = note;
+      sendModeMelodic(mode, layers, note, vel, gate);
+      if (!layers || mode == gMode) lastMidiOut = note;
       break;
 
     case MODE_ARP: {
@@ -2676,8 +2758,8 @@ static inline void step_fromPlantTrigger() {
       if (pos <= -1) { dir = +1; pos = 0; }
       int d = constrain(heldDegIdx + pos, 0, len - 1);
       uint8_t n = buildMidiFromBins(d, heldOctIdx);
-      sendMelodic(n, vel, 1, gateFromStep(0.85f));
-      lastMidiOut = n;
+      sendModeMelodic(mode, layers, n, vel, gateFromStep(0.85f));
+      if (!layers || mode == gMode) lastMidiOut = n;
     } break;
 
     case MODE_CHORD: {
@@ -2687,9 +2769,9 @@ static inline void step_fromPlantTrigger() {
         int deg = (heldDegIdx + chordDegrees[i]) % len;
         uint8_t n = buildMidiFromBins(deg, heldOctIdx);
         if (i >= 2) n = clampToC1B8((uint8_t)constrain((int)n + 12, 24, 108));
-        sendMelodic(n, (uint8_t)constrain((int)(vel * 0.92f), 30, 127), 1,
+        sendModeMelodic(mode, layers, n, (uint8_t)constrain((int)(vel * 0.92f), 30, 127),
                     (uint16_t)constrain((int)(gate * 1.4f), 120, 1200));
-        lastMidiOut = n;
+        if (!layers || mode == gMode) lastMidiOut = n;
       }
     } break;
 
@@ -2703,19 +2785,46 @@ static inline void step_fromPlantTrigger() {
       // but still respects drumSelMask.
       uint8_t kickVel  = (uint8_t)max((int)80, (int)vel);
       uint8_t snareVel = (uint8_t)max((int)70, (int)((uint8_t)(vel * 0.9f)));
+      const auto hit = [layers](uint8_t n, uint8_t velocity) { sendDrum(n, velocity, 60, layers); };
 
-      sendDrum(DR_KICK, kickVel);
-      if (energ > 0.40f) sendDrum(DR_SNARE, snareVel);
+      hit(DR_KICK, kickVel);
+      if (energ > 0.40f) hit(DR_SNARE, snareVel);
 
-      if (energ > 0.75f) sendDrum(DR_OHH, (uint8_t)constrain((int)(70 + 40*energ), 60, 127));
-      else sendDrum(DR_CHH, (uint8_t)constrain((int)(50 + 40 * energ), 40, 110));
+      if (energ > 0.75f) hit(DR_OHH, (uint8_t)constrain((int)(70 + 40*energ), 60, 127));
+      else hit(DR_CHH, (uint8_t)constrain((int)(50 + 40 * energ), 40, 110));
 
-      if (energ > 0.60f) sendDrum(DR_TOM1, (uint8_t)constrain((int)(60 + 50*energ), 50, 127));
-      if (energ > 0.70f) sendDrum(DR_TOM2, (uint8_t)constrain((int)(60 + 55*energ), 50, 127));
+      if (energ > 0.60f) hit(DR_TOM1, (uint8_t)constrain((int)(60 + 50*energ), 50, 127));
+      if (energ > 0.70f) hit(DR_TOM2, (uint8_t)constrain((int)(60 + 55*energ), 50, 127));
 
-      if (energ > 0.82f) sendDrum(DR_CRASH, (uint8_t)constrain((int)(75 + 40*energ), 75, 127));
-      else if (energ > 0.68f) sendDrum(DR_RIDE, (uint8_t)constrain((int)(55 + 35*energ), 55, 115));
+      if (energ > 0.82f) hit(DR_CRASH, (uint8_t)constrain((int)(75 + 40*energ), 75, 127));
+      else if (energ > 0.68f) hit(DR_RIDE, (uint8_t)constrain((int)(55 + 35*energ), 55, 115));
     } break;
+  }
+}
+
+static inline void step_fromPlantTrigger() {
+  if (!plantJackConnected()) {
+    gPlantArmed = false;
+    return;
+  }
+  if (!gPlantArmed) return;
+  activeClear();
+  gPlantArmed = false;
+  const bool layers = serialLayersActive();
+  playPlantMode(gMode, layers);
+  if (layers) {
+    for (Mode mode : {MODE_NOTE, MODE_CHORD, MODE_ARP, MODE_DRUM}) {
+      if (mode != gMode) playPlantMode(mode, true);
+    }
+  }
+}
+
+static inline void playInternalMode(Mode mode, bool layers) {
+  switch (mode) {
+    case MODE_NOTE:  stepNOTE_internal(layers);  break;
+    case MODE_ARP:   stepARP_internal(layers);   break;
+    case MODE_CHORD: stepCHORD_internal(layers); break;
+    case MODE_DRUM:  stepDRUM_internal(layers);  break;
   }
 }
 
@@ -2726,11 +2835,12 @@ static inline void transportTick() {
   if (ioMuteActive()) return;
   if (!plantJackConnected()) return;
 
-  switch (gMode) {
-    case MODE_NOTE:  stepNOTE_internal();  break;
-    case MODE_ARP:   stepARP_internal();   break;
-    case MODE_CHORD: stepCHORD_internal(); break;
-    case MODE_DRUM:  stepDRUM_internal();  break;
+  const bool layers = serialLayersActive();
+  playInternalMode(gMode, layers);
+  if (layers) {
+    for (Mode mode : {MODE_NOTE, MODE_CHORD, MODE_ARP, MODE_DRUM}) {
+      if (mode != gMode) playInternalMode(mode, true);
+    }
   }
 }
 
@@ -5069,9 +5179,31 @@ static inline void handleSerialControlLine(const char *line) {
   gSerialHostActiveUntilMs = millis() + 3000u;
 
   if (strcmp(cmd, "PING") == 0) {
+#if BECA_USB_MIDI_LAYERS
+    serialCtrlReply("PING", "{\"ok\":1,\"midi_layers\":true}");
+#else
     serialCtrlReply("PING", "{\"ok\":1}");
+#endif
     return;
   }
+
+#if BECA_USB_MIDI_LAYERS
+  if (strcmp(cmd, "MIDI_LAYERS 1") == 0 || strcmp(cmd, "MIDI_LAYERS 0") == 0) {
+    const bool enabled = cmd[12] == '1';
+    clearSerialLayers();
+    gMidiLayersEnabled = enabled;
+    gMidiLayersUntilMs = millis() + 3000u;
+    gLayerResetPending = false;
+    serialCtrlReply("MIDI_LAYERS", enabled ? "{\"enabled\":true}" : "{\"enabled\":false}");
+    return;
+  }
+  if (strcmp(cmd, "SERIAL_HOST 4") == 0) {
+    if (!gMidiLayersEnabled) gLayerResetPending = true;
+    gMidiLayersEnabled = true;
+    gMidiLayersUntilMs = millis() + 3000u;
+    return;
+  }
+#endif
 
   if (strcmp(cmd, "SERIAL_HOST") == 0) {
     serialCtrlReply("SERIAL_HOST", "{\"ok\":1}");
@@ -5523,6 +5655,9 @@ uint32_t gWarmupEndMs = 0;
 
 // -------------------- setup() --------------------
 void setup() {
+#if BECA_USB_MIDI_LAYERS
+  Serial.setTxBufferSize(512);
+#endif
   Serial.begin(SERIAL_MIDI_BAUD);
   delay(240);
   Serial.println();
@@ -5789,6 +5924,7 @@ void loop() {
 
   if (setupPortalActive()) dns.processNextRequest();
   server.handleClient();
+  serviceSerialLayers();
   serviceSerialControlCommands();
   maintainWiFi(now);
   serviceMDNS(now);

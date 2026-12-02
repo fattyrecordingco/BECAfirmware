@@ -39,7 +39,12 @@ async function openPerformance(page, { beforePerformance, waitForReady = true, o
         if (command === "check_app_update") return null;
         if (command === "bridge_status") return structuredClone(mock.bridge);
         if (command === "list_midi_outputs") return [{ name: "BECA Bass" }, { name: "BECA Pads" }];
-        if (command === "start_bridge") { mock.bridge = { ...mock.bridge, running: true, connected: true, routes: structuredClone(args.routes), serial_port: args.serialPort }; mock.starts = (mock.starts || 0) + 1; runtime.outputmode = runtime.outputmode >= 2 ? 3 : 1; return; }
+        if (command === "start_bridge") { mock.bridge = { ...mock.bridge, running: true, connected: true, routes: structuredClone(args.routes), serial_port: args.serialPort, midi_layers: args.midiLayers }; mock.starts = (mock.starts || 0) + 1; runtime.outputmode = runtime.outputmode >= 2 ? 3 : 1; return; }
+        if (command === "set_bridge_midi_layers") {
+          if (mock.layerError) throw new Error("Install BECA firmware with 4-channel MIDI support.");
+          mock.bridge.midi_layers = args.enabled;
+          return { enabled: args.enabled };
+        }
         if (command === "stop_bridge") { mock.bridge.running = false; return; }
         if (command === "panic_bridge") { mock.panics++; return; }
         if (command === "update_bridge_routes") {
@@ -411,6 +416,40 @@ test("live MIDI splits can be added, edited and removed while controls continue"
   await page.getByRole("button", { name: "Apply splits", exact: true }).click();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("beca-midi-splits-v1")).length)).toBe(1);
   expect(await page.locator(".midi-routing").evaluate((node) => node.scrollWidth > node.clientWidth + 1)).toBe(false);
+});
+
+test("4-channel MIDI switches live, preserves splits, and rolls back a firmware rejection", async ({ page }, testInfo) => {
+  await openPerformance(page);
+  await page.getByRole("navigation", { name: "App views" }).getByRole("button", { name: "Setup", exact: true }).click();
+  const toggle = page.getByRole("switch", { name: "4-channel MIDI" });
+  const channel = page.getByLabel("Output ch, split 1", { exact: true });
+  await expect(toggle).not.toBeChecked();
+  await channel.selectOption("9");
+  await page.getByRole("button", { name: "Start MIDI bridge", exact: true }).click();
+  await page.evaluate(() => { window.__performanceMock.layerError = true; });
+  await toggle.press("Space");
+  await expect(page.locator("[data-midi-status]")).toContainText("Install BECA firmware");
+  await expect(toggle).not.toBeChecked();
+  await expect(channel).toHaveValue("9");
+
+  await page.evaluate(() => { window.__performanceMock.layerError = false; });
+  await toggle.press("Space");
+  await expect(page.locator("[data-midi-summary]")).toContainText("Live · 4 channels");
+  await expect(toggle).toBeChecked();
+  await expect(channel).toBeHidden();
+  await expect(page.getByLabel("Destination, split 1", { exact: true })).toBeVisible();
+  const row = await page.locator(".midi-route").boundingBox();
+  const remove = await page.getByRole("button", { name: "Remove split 1", exact: true }).boundingBox();
+  expect(remove.x).toBeGreaterThan(row.x);
+  expect(remove.x + remove.width).toBeLessThan(row.x + row.width);
+  await page.locator(".midi-routing").screenshot({ path: testInfo.outputPath("four-channel-midi.png") });
+  await expect.poll(() => page.locator(".midi-routing").evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  await page.getByRole("button", { name: "Stop MIDI bridge", exact: true }).click();
+  await page.getByRole("button", { name: "Start MIDI bridge", exact: true }).click();
+  await expect(page.locator("[data-midi-summary]")).toContainText("Live · 4 channels");
+  await toggle.press("Space");
+  await expect(page.locator("[data-midi-summary]")).toContainText("Live · 1 splits");
+  await expect(channel).toHaveValue("9");
 });
 
 test("invalid or unavailable splits preserve the live routing and editable draft", async ({ page }) => {

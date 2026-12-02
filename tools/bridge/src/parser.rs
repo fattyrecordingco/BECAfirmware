@@ -14,19 +14,17 @@ impl MidiPacket {
 }
 
 pub fn parse_beca_midi_line(line: &str) -> Option<MidiPacket> {
-    let trimmed = line.trim();
-    if !trimmed.starts_with("@M ") {
+    parse_midi_line(line, "@M ")
+}
+
+pub(crate) fn parse_midi_line(line: &str, prefix: &str) -> Option<MidiPacket> {
+    let mut parts = line.trim().strip_prefix(prefix)?.split_ascii_whitespace();
+    let status = u8::from_str_radix(parts.next()?, 16).ok()?;
+    let data1 = u8::from_str_radix(parts.next()?, 16).ok()?;
+    let data2 = u8::from_str_radix(parts.next()?, 16).ok()?;
+    if parts.next().is_some() {
         return None;
     }
-
-    let parts: Vec<&str> = trimmed.split_ascii_whitespace().collect();
-    if parts.len() != 4 {
-        return None;
-    }
-
-    let status = u8::from_str_radix(parts[1], 16).ok()?;
-    let data1 = u8::from_str_radix(parts[2], 16).ok()?;
-    let data2 = u8::from_str_radix(parts[3], 16).ok()?;
     if !(0x80..=0xEF).contains(&status) || data1 > 127 || data2 > 127 {
         return None;
     }

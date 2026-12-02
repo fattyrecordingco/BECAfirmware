@@ -2,24 +2,28 @@ import "./midi-routing.css";
 
 const KEY = "beca-midi-splits-v1";
 const AUTO_KEY = "beca-midi-auto-v1";
+const LAYERS_KEY = "beca-midi-layers";
 const preferredOutput = (outputs) => outputs.find((p) => /beca/i.test(p.name))?.name || outputs.find((p) => /loopbe|loopmidi|iac/i.test(p.name))?.name || "";
 const newRoute = (port = "", index = 0) => ({ id: crypto.randomUUID(), name: `Split ${index + 1}`, port, enabled: true, input_channel: 0, output_channel: 0, note_min: 0, note_max: 127, transpose: 0, microfreak: false });
 export function createMidiRouting({ invoke, getTarget }) {
   const screen = document.createElement("details");
   screen.className = "midi-routing";
   screen.open = true;
-  screen.innerHTML = `<summary><span>MIDI routing</span><span data-midi-summary>Bridge stopped</span><span aria-hidden="true">＋</span></summary>
+  screen.innerHTML = `<summary><span>MIDI Bridge</span><span data-midi-summary>Bridge stopped</span><span aria-hidden="true">＋</span></summary>
     <div class="midi-routing-body"><div class="midi-routing-heading"><p>Send the plant to different instruments. Split by notes or channels, or layer the full range.</p><button type="button" class="performance-button" data-midi-refresh>Refresh outputs</button></div>
+      <label class="midi-layers-toggle"><input type="checkbox" role="switch" data-midi-layers aria-describedby="midi-layers-help"> 4-channel MIDI</label>
+      <p class="midi-routing-help" id="midi-layers-help">USB · 1 Notes · 2 Chords · 3 Arp · 4 Drums</p>
       <div class="midi-routes" role="group" aria-label="MIDI splits"></div>
       <div class="midi-routing-actions"><button type="button" class="performance-button" data-midi-add>Add split</button><button type="button" class="performance-button" data-midi-apply disabled>Apply splits</button><button type="button" class="performance-button midi-bridge-start" data-midi-start>Start MIDI bridge</button><button type="button" class="performance-button" data-midi-panic disabled>Release MIDI notes</button></div>
       <p class="midi-routing-status" role="status" data-midi-status>Connect BECA over USB and choose a MIDI output.</p>
       <label class="midi-auto"><input type="checkbox" data-midi-auto checked> Automatically connect my saved splits when BECA is plugged in</label>
-      <p class="midi-routing-help">Changes take effect with Apply splits. Held MIDI notes are released before routing changes. Channel 10 carries MIDI percussion.</p>
+      <p class="midi-routing-help" data-midi-guide></p>
     </div>`;
   const $ = (s) => screen.querySelector(s);
   let routes = [];
   let outputs = [];
   let bridge = { running: false, connected: false, routes: [] };
+  let midiLayers = localStorage.getItem(LAYERS_KEY) === "1";
   let active = false, dirty = false, busy = false, timer = null, loaded = false, refreshing = false;
   let stoppedByUser = false, lastAttempt = 0, lastOutputs = 0;
   try {
@@ -33,13 +37,23 @@ export function createMidiRouting({ invoke, getTarget }) {
   });
   function message(value, error = false) { $("[data-midi-status]").textContent = value; $("[data-midi-status]").classList.toggle("performance-error", error); }
   function updateButtons() {
+    const showLayers = bridge.running ? Boolean(bridge.midi_layers) : midiLayers;
+    const layersToggle = $("[data-midi-layers]");
+    layersToggle.checked = showLayers;
+    layersToggle.disabled = busy || getTarget().blocked || (bridge.running && !bridge.connected && !showLayers);
+    if (screen.dataset.layers !== String(showLayers)) {
+      screen.dataset.layers = String(showLayers);
+      $("[data-midi-guide]").textContent = showLayers
+        ? "All four channels go to each enabled destination. Use Apply splits to update the destinations."
+        : "Use Apply splits to update routing. Channel 10 carries MIDI percussion.";
+    }
     $("[data-midi-add]").disabled = busy || routes.length >= 8;
     $("[data-midi-apply]").disabled = busy || !dirty;
     $("[data-midi-start]").disabled = busy || getTarget().blocked || (!bridge.running && (!getTarget().serialPort || !routes.some((r) => r.enabled && r.port)));
     $("[data-midi-start]").textContent = bridge.running ? "Stop MIDI bridge" : "Start MIDI bridge";
     $("[data-midi-panic]").disabled = busy || !bridge.running;
     $("[data-midi-refresh]").disabled = busy;
-    const summary = bridge.running ? `${bridge.connected ? "Live" : "Reconnecting"} · ${bridge.routes.filter((r) => r.enabled).length} splits · ${bridge.serial_port || "USB"}` : "Bridge stopped";
+    const summary = bridge.running ? `${bridge.connected ? "Live" : "Reconnecting"} · ${showLayers ? "4 channels" : `${bridge.routes.filter((r) => r.enabled).length} splits`} · ${bridge.serial_port || "USB"}` : "Bridge stopped";
     if ($("[data-midi-summary]").textContent !== summary) $("[data-midi-summary]").textContent = summary;
     screen.dataset.running = String(bridge.running);
     screen.querySelectorAll(".midi-route input, .midi-route select, .midi-route button").forEach((node) => { node.disabled = busy; });
@@ -96,7 +110,9 @@ export function createMidiRouting({ invoke, getTarget }) {
     if (busy || refreshing) return;
     refreshing = true;
     try {
-      bridge = await invoke("bridge_status");
+      const current = await invoke("bridge_status");
+      if (busy) return;
+      bridge = current;
       bridge.routes ||= [];
       if (withOutputs || !loaded || (!bridge.running && Date.now() - lastOutputs > 5000)) {
         const next = await invoke("list_midi_outputs");
@@ -119,6 +135,18 @@ export function createMidiRouting({ invoke, getTarget }) {
     finally { refreshing = false; }
   }
   $("[data-midi-refresh]").addEventListener("click", () => refresh(true));
+  $("[data-midi-layers]").addEventListener("change", (event) => {
+    const enabled = event.target.checked;
+    run(async () => {
+      if (bridge.running) {
+        await invoke("set_bridge_midi_layers", { enabled });
+        bridge.midi_layers = enabled;
+      }
+      midiLayers = enabled;
+      localStorage.setItem(LAYERS_KEY, enabled ? "1" : "0");
+      message(enabled ? "4-channel MIDI selected." : "MIDI splits selected.");
+    });
+  });
   $("[data-midi-add]").addEventListener("click", () => { if (routes.length < 8) { routes.push(newRoute(preferredOutput(outputs), routes.length)); render(); edit(); } });
   $("[data-midi-apply]").addEventListener("click", () => run(async () => {
     validate();
@@ -128,7 +156,7 @@ export function createMidiRouting({ invoke, getTarget }) {
   async function start() {
     if (getTarget().blocked) throw new Error("Wait for firmware or Wi-Fi setup to finish.");
     validate();
-    await invoke("start_bridge", { serialPort: getTarget().serialPort, midiPort: routes.find((r) => r.enabled)?.port || "", microfreakMode: false, secondaryMidiPort: null, secondaryMicrofreakMode: false, routes });
+    await invoke("start_bridge", { serialPort: getTarget().serialPort, midiPort: routes.find((r) => r.enabled)?.port || "", microfreakMode: false, secondaryMidiPort: null, secondaryMicrofreakMode: false, routes, midiLayers });
     bridge = await invoke("bridge_status"); bridge.routes ||= [];
     dirty = false; stoppedByUser = false; persist();
     message(`Ready for your DAW. Select ${routes.filter((r) => r.enabled).map((r) => r.port).join(" / ")} as MIDI input. Keep this app open.`);

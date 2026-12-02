@@ -87,9 +87,26 @@ That script:
 
 ### Editable MIDI splits and Aux together
 
-Setup contains the only **MIDI routing** editor: up to eight saved splits, Apply, Start/Stop, Release MIDI notes and automatic reconnection. The native `BridgeSession` owns USB and serves MIDI and control requests together. Select **Serial MIDI + Aux** for both outputs. Drum controls are separate and labelled MIDI channel 10; Aux's inactive drum-kit selector is removed. Performance stays dedicated to playing.
+Setup contains the **MIDI Bridge** editor: up to eight saved splits, Apply, Start/Stop, Release MIDI notes and automatic reconnection. The native `BridgeSession` owns USB and serves MIDI and control requests together. Select **Serial MIDI + Aux** for both outputs. Drum controls are separate and labelled MIDI channel 10; Aux's inactive drum-kit selector is removed. Performance stays dedicated to playing.
 
 Troubleshooting: close separate serial monitors/CLI bridges before opening the app bridge. Wi-Fi provisioning, reboot and flashing still require stopping it. A missing MIDI destination preserves existing routes during Apply; an active send failure stops the bridge with an error. See the root README and `docs/research/live-routing-verification.md` for verification and latency limits.
+
+### Four-channel MIDI over USB
+
+Connect BECA over USB and install the firmware included with this build. In **Setup → MIDI Bridge**, choose your DAW's virtual MIDI port as a destination, enable **4-channel MIDI**, and start the bridge. BECA uses the same plant and clock for four simultaneous parts.
+
+| MIDI channel | Part |
+|---|---|
+| 1 | Notes |
+| 2 | Chords |
+| 3 | Arp |
+| 4 | Drums |
+
+With the switch on, all four channels go to each enabled destination. BECA uses the current key, scale, octave range, clock and drum selections. In **Serial MIDI + Aux**, the selected mode also plays through BECA's Aux path as usual. Switch **4-channel MIDI** off to return to the selected mode and your saved splits. The bridge releases its held notes when you switch, change destinations, stop, or lose USB.
+
+In Ableton Live, enable **Track** for the virtual MIDI input under **Settings → Link, Tempo & MIDI**. Set **MIDI From** on four MIDI tracks to the same virtual port, select input channels **1–4** individually, and set each track's monitor to **In**. Add your instruments to tracks 1–3 and a Drum Rack to track 4. Use pads for BECA's drum notes (36, 38, 42, 45, 46, 47, 49 and 51). Leave Live's output to that same virtual port disabled to prevent feedback. [Ableton MIDI settings](https://help.ableton.com/hc/en-us/articles/209774205-Live-s-MIDI-Settings)
+
+If the bridge asks for newer firmware, install the included build from **Setup** and reconnect over USB. If Live receives no notes, check the selected virtual destination, **Track** input, track monitor, and mute state. **Release MIDI notes** clears held notes if an instrument keeps sounding.
 
 ## Wi-Fi MAC and phone hotspot settings
 

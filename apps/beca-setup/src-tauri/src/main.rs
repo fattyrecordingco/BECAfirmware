@@ -644,6 +644,7 @@ async fn start_bridge(
     secondary_midi_port: Option<String>,
     secondary_microfreak_mode: bool,
     routes: Option<Vec<MidiRoute>>,
+    midi_layers: Option<bool>,
 ) -> Result<(), String> {
     let _serial_guard = state.serial_op_lock.lock().await;
     stop_bridge_child(state.inner()).await?;
@@ -665,6 +666,9 @@ async fn start_bridge(
             }
         })?;
         let configure = (|| -> anyhow::Result<()> {
+            if midi_layers.unwrap_or(false) {
+                session.set_midi_layers(true)?;
+            }
             let current = session.serial(&serial_port, "@C STATE", "STATE", 2500)?;
             let mode = current["outputmode"].as_u64().unwrap_or(0);
             if mode == 2 {
@@ -734,6 +738,23 @@ async fn update_bridge_routes(
         .clone()
         .ok_or("Start the MIDI bridge first.")?;
     tokio::task::spawn_blocking(move || session.update_routes(routes))
+        .await
+        .map_err(err_to_string)?
+        .map_err(err_to_string)
+}
+
+#[tauri::command]
+async fn set_bridge_midi_layers(
+    state: State<'_, RuntimeState>,
+    enabled: bool,
+) -> Result<Value, String> {
+    let session = state
+        .bridge_session
+        .lock()
+        .await
+        .clone()
+        .ok_or("Start the MIDI bridge first.")?;
+    tokio::task::spawn_blocking(move || session.set_midi_layers(enabled))
         .await
         .map_err(err_to_string)?
         .map_err(err_to_string)
@@ -1670,6 +1691,7 @@ pub fn run() {
             reboot_device,
             bridge_status,
             update_bridge_routes,
+            set_bridge_midi_layers,
             panic_bridge,
             start_bridge,
             stop_bridge,
