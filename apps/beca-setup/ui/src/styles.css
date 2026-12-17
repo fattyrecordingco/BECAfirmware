@@ -145,6 +145,13 @@ button {
   max-height: 100%;
 }
 
+.control-host:has(.with-midi) {
+  width: min(1260px, 100%);
+  height: 100%;
+  aspect-ratio: auto;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
 .control-surface-frame {
   display: block;
 }
@@ -289,10 +296,10 @@ button {
 /* Setup grows with routing; the playing surfaces keep their instrument frames. */
 [data-screen-view="setup"] { overflow-y: auto; align-items: start; padding-bottom: 68px; }
 .setup-viewport { width: min(1120px, 100%); height: auto; max-height: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
-.setup-frame { width: 100%; height: auto; min-height: 740px; transform: none; overflow: visible; }
+.setup-frame { width: 100%; height: auto; min-height: 0; transform: none; overflow: visible; }
 .setup-music { min-width: 0; }
 .setup-music .midi-routing { margin-top: 0; }
-.setup-guide { border: 2px solid var(--accent); border-radius: 20px; padding: 20px; background: var(--panel); }
+.setup-guide {display:flex;align-items:center;gap:14px;justify-content:space-between;padding:0 10px}
 .setup-guide h2 { font: 800 18px var(--display); margin: 0; }
 .setup-guide p, .setup-guide a { font-size: 12px; line-height: 1.65; }
 .setup-guide a { color: var(--accent); font-weight: 700; }
@@ -780,7 +787,31 @@ button {
 
 .setup-frame .setup-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .setup-frame .setup-row .setup-copy { grid-column: 1 / -1; grid-row: auto; }
-.setup-frame .setup-copy p { max-width: none; font-size: 11px; line-height: 1.5; }
+.setup-frame .setup-copy {display:flex;gap:8px;align-items:center}
+.setup-frame .setup-copy h2 {font:600 15px/1.3 "Segoe UI",sans-serif;text-transform:none}
+.setup-frame .setup-copy p {max-width:none;font:14px/1.55 "Segoe UI",sans-serif;color:var(--text);margin:14px 0}
+.setup-tip {min-width:44px;min-height:44px;margin-left:auto;border-radius:6px;cursor:pointer;background:transparent;color:var(--accent);font:600 16px "Segoe UI",sans-serif}
+.setup-tip:hover {background:var(--panel-muted)}
+.setup-tip:focus-visible {outline:2px solid var(--accent)}
+.setup-frame .setup-row {gap:6px 10px;padding-block:4px 10px;border-top:1px solid var(--line-soft)}
+.setup-frame .setup-row .setup-microcopy:empty,.setup-fixes:empty,.setup-inline-note:empty,.midi-routing-status:empty {display:none}
+.setup-frame .setup-row .setup-microcopy {font-size:11px;line-height:1.45}
+.setup-frame .setup-row .setup-button,.setup-frame .setup-row .setup-input,.setup-frame .setup-row .setup-select {border-radius:6px;font:600 12px "Segoe UI",sans-serif;min-height:44px;text-transform:none}
+.setup-frame .setup-action-row {display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr))}
+.setup-music .midi-routing-heading {display:flex;align-items:center}
+.setup-music .midi-routing-heading button {margin:0}
+.setup-music .midi-routing :is(button,input:not([type=checkbox]),select) {min-height:42px}
+.setup-music .midi-routing :is(.performance-button,select,.midi-auto,.midi-route label,.midi-routing-status,.midi-routing-heading p) {font:12px/1.35 "Segoe UI",sans-serif}
+.setup-music .midi-routing summary {font:600 15px/1.4 "Segoe UI",sans-serif;min-height:52px}
+.setup-music .midi-routing[data-layers=false] #midi-layers-help {display:none}
+.setup-music .midi-routing-help {font:12px/1.5 "Segoe UI",sans-serif}
+.setup-music .midi-route {gap:8px 10px}
+.setup-music .midi-routing-body {padding:12px}
+.setup-guide button,.setup-guide a {min-height:44px;display:inline-flex;align-items:center;font:600 13px "Segoe UI",sans-serif}
+.setup-music .midi-routing[open] summary span:last-child {transform:rotate(45deg)}
+.setup-viewport {align-items:start}
+@media(min-width:960px){.setup-viewport{grid-template-columns:minmax(0,.94fr) minmax(0,1.06fr);gap:12px}}
+@media(max-width:550px){.setup-frame .setup-action-row{grid-template-columns:1fr}}
 .setup-frame .setup-row #connect-status,
 .setup-frame .setup-row #firmware-select,
 .setup-frame .setup-row #wifi-ssid { grid-column: 1; }
@@ -852,3 +883,7 @@ button {
     transition: none !important;
   }
 }
+
+button.setup-tip {display:inline-grid;place-items:center;min-height:44px;min-width:44px;color:var(--muted-text,var(--muted));background:transparent;border:0;padding:0}
+.setup-tip span {display:grid;place-items:center;width:18px;height:18px;border:1.5px solid currentColor;border-radius:50%;font:700 13px/1 Georgia,serif}
+.setup-tip:is(:focus-visible,:hover){color:var(--accent)}

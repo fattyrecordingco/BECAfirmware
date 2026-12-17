@@ -1,4 +1,6 @@
 import "./performance.css";
+import { installModulePicker } from "./module-picker.js";
+import { createRack } from "../../../beca-phone/midi-rack.js";
 import { createMidiController } from "./midi-controller.js";
 import { icon } from "./icons.js";
 
@@ -69,9 +71,9 @@ const GROUPS = [
 
     range("swing", "Swing", 0, 60, 1, "%"), range("rest", "Rest chance", 0, 0.8),
 
-    select("lo", "Lowest octave", [1, 2, 3, 4, 5, 6, 7, 8, 9], true),
+    range("lo", "Lowest octave", 1, 8, 1),
 
-    select("hi", "Highest octave", [1, 2, 3, 4, 5, 6, 7, 8, 9], true),
+    range("hi", "Highest octave", 1, 8, 1),
 
     toggle("norep", "Avoid repeated notes")
 
@@ -143,38 +145,39 @@ export function createPerformancePage({ invoke, getTarget }) {
 
       <header class="performance-header">
 
-        <div class="performance-identity"><div class="performance-logo" aria-hidden="true"></div><div><span class="performance-brand">BECA</span><h1>Performance</h1></div></div>
-
-        <button type="button" class="performance-button" data-performance-reconnect aria-label="Reconnect" title="Reconnect">${icon("refresh")}</button>
-
-      </header>
-
-      <div class="performance-monitor" aria-label="Live signal">
-
+        <div class="performance-identity"><div class="performance-logo" aria-hidden="true"></div><h1>Performance</h1></div>
         <span data-performance-device>No device selected</span>
-
-        <span>Wi-Fi MAC: <strong data-performance-mac>Connect BECA to view</strong></span>
-
-        <span data-performance-signal>Signal —</span><span data-performance-raw>Sensor —</span>
-
-        <span data-performance-notes>Waiting for notes</span>
-
-      </div>
-
-      <p class="performance-status" role="status" data-performance-status>Open Setup and connect BECA to begin.</p>
-
+        <button type="button" class="performance-button" data-open-mapping aria-label="Map MIDI controls" title="Map MIDI controls">${icon("knobs")}</button>
+        <button type="button" class="performance-button" popovertarget="play-help" aria-label="Performance help" title="Performance help">${icon("help")}</button>
+        <button type="button" class="performance-button" data-performance-reconnect aria-label="Reconnect" title="Reconnect">${icon("refresh")}</button>
+      </header>
+      <aside popover id="play-help" class="studio-popover" aria-label="Performance help">
+        <h2>Playing</h2>
+        <p>Choose a mode and output. Use Aux to hear BECA presets. Select a time range above the graph to zoom.</p>
+        <p>Drag the XY pad or use the arrow keys. Hold Shift for finer moves. Double-click a slider to reset it.</p>
+        <p>Save a variation in A–D. Recall it with keys 1–4. Press M to mute or resume.</p>
+        <button class="performance-button" popovertarget="play-help" popovertargetaction="hide">Close</button>
+      </aside>
+      <p class="performance-status" role="status" tabindex="0" data-performance-status>Connect BECA in Setup.</p>
       <div class="performance-live-strip" aria-label="Essential live controls"><button class="performance-button" data-controls-focus aria-pressed="false" aria-label="Focus controls" title="Focus controls">${icon("focus")}</button></div>
 
-      <div class="performance-midi-controller"></div>
+      <div data-rack-modes role="group" aria-label="Instrument mode" hidden></div>
+      <section class="plant-monitor" aria-label="Plant activity monitor"></section>
+      <section data-rack hidden aria-label="MIDI channels"></section>
       <div class="performance-instrument"></div>
 
-      <p class="performance-sine-hint" data-performance-sine hidden>Raw Sensor Sine: sensor 1's ADC number is the frequency in Hz, updated on the device. Use Aux audio or Serial MIDI + Aux to hear it. Master volume applies; envelope, filter and effects are bypassed.</p>
+      <p class="performance-sine-hint" data-performance-sine hidden>Raw Sensor Sine · Use Aux. Sensor 1 sets frequency in Hz. Timbre controls are bypassed.</p>
 
-      <div class="performance-controls-heading"><h2>Sound controls</h2><p>Type a value for precision.<br>Shift + arrows for fine moves · double-click a slider to reset.</p></div>
+      <div class="performance-controls-heading"><h2>Sound controls</h2><div class="module-picker"></div></div>
 
       <div class="performance-grid"></div>
 
-      <details class="performance-diagnostics"><summary>Connection details</summary><p data-performance-health>Waiting for plant data.</p></details>
+      <div class="performance-midi-controller"></div>
+      <details class="performance-diagnostics"><summary>Connection details</summary>
+        <span>Wi-Fi MAC · <strong data-performance-mac>Connect BECA to view</strong></span>
+        <span data-performance-signal>Signal —</span>
+        <span data-performance-raw>Sensor —</span>
+        <span data-performance-notes>Waiting for notes</span><p data-performance-health>Waiting for plant data.</p></details>
 
     </div>`;
 
@@ -182,6 +185,10 @@ export function createPerformancePage({ invoke, getTarget }) {
 
   if (logo) screen.querySelector(".performance-logo").appendChild(logo.cloneNode(true));
 
+  const rack = createRack(screen.querySelector("[data-rack]"), (key,value)=>{
+    if (fields.has(key)) editValues({[key]:value});
+    else queue(key,String(value),true);
+  },screen.querySelector("[data-rack-modes]"));
   const fields = new Map();
 
   const pending = new Map();
@@ -260,6 +267,7 @@ export function createPerformancePage({ invoke, getTarget }) {
   const setStatus = (message, error = false) => {
 
     text(status, message);
+    status.classList.toggle("sr-only",!error && ["Connected.","Applying live changes…","Live changes applied."].includes(message));
 
     status.classList.toggle("performance-error", error);
 
@@ -276,6 +284,7 @@ export function createPerformancePage({ invoke, getTarget }) {
     drumButtons.forEach((button) => { button.disabled = !result.ok; });
 
     instrument?.setReady(result.ok);
+    if (!result.ok) rack.render(runtime,false);
 
   }
 
@@ -462,6 +471,7 @@ export function createPerformancePage({ invoke, getTarget }) {
 
 
 
+  const modules = installModulePicker(screen);
   const drumGroup = document.createElement("div");
 
   drumGroup.className = "performance-drums";
@@ -530,13 +540,15 @@ export function createPerformancePage({ invoke, getTarget }) {
 
     event.currentTarget.setAttribute("aria-pressed", String(focused));
 
-    event.currentTarget.innerHTML = icon("focus");
+    event.currentTarget.innerHTML = icon(focused ? "performance" : "focus");
     event.currentTarget.setAttribute("aria-label", focused ? "Expression pad" : "Focus controls");
     event.currentTarget.title = focused ? "Expression pad" : "Focus controls";
 
-    // Keep measured signal and MIDI visible while focusing on parameters.
+    if (focused && !modules.anyVisible()) modules.showAll();
 
-    screen.scrollTo({ top: 0, behavior: "instant" });
+    if (focused && screen.querySelector(".performance-controls-heading").getBoundingClientRect().top > screen.clientHeight*.7)
+      screen.querySelector(".performance-controls-heading").scrollIntoView({block:"start"});
+    else screen.scrollTo({ top: 0, behavior: "instant" });
 
   });
 
@@ -566,11 +578,29 @@ export function createPerformancePage({ invoke, getTarget }) {
     if (!fields.has("mode") || !fields.has("outputmode") || !instrument) return;
     const mode = Number(fields.get("mode").input.value);
     const drums = mode === 3;
-    drumSection.hidden = !drums || Number(fields.get("outputmode").input.value) === 2;
-    for (const key of ["scale", "root", "lo", "hi"]) fields.get(key).input.closest(".performance-field").hidden = drums;
+    rack.render({...runtime,mode,outputmode:fields.get("outputmode").input.value},ready && !fields.get("mode").input.disabled);
+    screen.querySelector("[data-rack-modes]").hidden = !runtime.lanes;
+    screen.dataset.mode = mode;
+    const modeField = fields.get("mode").input.closest(".performance-field");
+    const presetField = fields.get("preset").input.closest(".performance-field");
+    if (runtime.lanes && !liveStrip.contains(presetField)) {
+      presetField.replaceWith(modeField);
+      liveStrip.prepend(presetField);
+    } else if (!runtime.lanes && !liveStrip.contains(modeField)) {
+      modeField.replaceWith(presetField);
+      liveStrip.prepend(modeField);
+    }
+    modeField.hidden = Boolean(runtime.lanes);
+    screen.classList.toggle("rack-ready",Boolean(runtime.lanes));
+    drumSection.hidden = Boolean(runtime.lanes) || !drums || Number(fields.get("outputmode").input.value) === 2;
+    for (const key of ["scale", "root", "lo", "hi"]) fields.get(key).input.closest(".performance-field").hidden = mode >= 3 && !runtime.multi && !runtime.usb_layers;
+    if (!screen.querySelector("[data-rack]").hidden) for (const key of ["lo","hi"]) fields.get(key).input.closest(".performance-field").hidden = true;
     for (const key of ["rest", "norep"]) fields.get(key).input.closest(".performance-field").hidden = mode !== 0;
     const harmony = fields.get("scale").input.closest("fieldset");
-    text(harmony.querySelector("legend"), ["Notes", "Arpeggiator", "Chords", "Drum timing"][mode] || "Notes");
+    harmony.hidden = mode === 5 && !runtime.multi && !runtime.usb_layers;
+    drumSection.querySelector("h2 span").textContent = runtime.multi || runtime.usb_layers ? "CH 4" : "CH 10";
+    text(harmony.querySelector("legend"), ["Notes", "Arpeggiator", "Chords", "Drum timing", "Sampler timing", "CC"][mode] || "Notes");
+    modules.sync();
   }
 
   function paintDrums() {
@@ -590,6 +620,7 @@ export function createPerformancePage({ invoke, getTarget }) {
     drumButtons.forEach((button) => { button.disabled = !enabled; });
 
     instrument?.setReady(enabled);
+    refreshMode();
 
   }
 
@@ -621,6 +652,9 @@ export function createPerformancePage({ invoke, getTarget }) {
 
     }
 
+    if (acknowledge && source !== "synth") {
+      for (const key of held) if (!fields.has(key) && !pending.has(key)) held.delete(key);
+    }
     refreshMode();
 
     const preset = fields.get("preset").input;
@@ -693,15 +727,22 @@ export function createPerformancePage({ invoke, getTarget }) {
 
     if (!force && !pending.has(key) && !held.has(key) && String((SYNTH_KEYS.has(key) ? synth : runtime)[STATE_KEYS[key] || key]) === value) return;
 
+    // Pad taps are separate events. Coalesce only continuous settings.
+    if (key === "pad" && [...pending.keys()].filter(name=>name.startsWith("pad:")).length >= 8) {
+      setStatus("Pad queue full. Wait for the next beat.",true);
+      return;
+    }
     revision++;
 
-    if (key === "mute" && value === "1") {
+    if ((key === "mute" || key === "panic") && value === "1") {
+      for (const name of pending.keys()) if (name.startsWith("pad:")) pending.delete(name);
+      pending.delete("sendcc");
 
-      const rest = [...pending].filter(([pendingKey]) => pendingKey !== "mute");
+      const rest = [...pending].filter(([pendingKey]) => pendingKey !== key);
 
       pending.clear(); pending.set(key, value); rest.forEach(([k, v]) => pending.set(k, v));
 
-    } else pending.set(key, value);
+    } else pending.set(key === "pad" ? `pad:${revision}` : key, value);
 
     held.add(key);
 
@@ -737,9 +778,9 @@ export function createPerformancePage({ invoke, getTarget }) {
 
     if (writing || !pending.size || getTarget().id !== targetId) return;
 
-    const [key, value] = pending.entries().next().value;
-
-    pending.delete(key);
+    const [entry, value] = pending.entries().next().value;
+    const key = entry.startsWith("pad:") ? "pad" : entry;
+    pending.delete(entry);
 
     const epoch = generation;
 
@@ -869,6 +910,7 @@ export function createPerformancePage({ invoke, getTarget }) {
         const plant = snapshot.plant || {};
 
         instrument.signal(snapshot);
+        rack.notes(snapshot.notes?.notes || []);
 
         text(screen.querySelector("[data-performance-signal]"), `Signal ${Number(plant.value || 0).toFixed(3)}`);
 
@@ -927,6 +969,10 @@ export function createPerformancePage({ invoke, getTarget }) {
     clearTimeout(pollTimer);
 
     enableControls(false);
+
+    if (!active) {
+      for (const name of pending.keys()) if (name.startsWith("pad:") || name==="sendcc") pending.delete(name);
+    }
 
     // Invalidate late reads while finishing already authorized edits.
 
@@ -1005,6 +1051,7 @@ export function createPerformancePage({ invoke, getTarget }) {
       resetValues = values();
 
       instrument.signal(snapshot);
+      rack.notes(snapshot.notes?.notes || []);
 
       enableControls(true);
       request("/api/info").then(info => {
@@ -1041,11 +1088,18 @@ export function createPerformancePage({ invoke, getTarget }) {
     host: screen.querySelector(".performance-midi-controller"), invoke, change: editValues,
     controls: new Map([...fields].map(([key, { control, input }]) => [key, () => ({
       label: control.label, toggle: Boolean(control.toggle),
-      enabled: active && ready && !document.hidden && !input.disabled && !input.closest("[hidden]"),
+      enabled: active && ready && !document.hidden && !input.disabled && (key === "mode" || !input.closest("[hidden]")),
       value: control.toggle ? Number(input.checked) : input.value,
       min: Number(input.min), max: Number(input.max), step: Number(input.step) || 1,
       options: control.options ? [...input.options].map(option => option.value) : null
     })]))
+  });
+
+  screen.querySelector("[data-open-mapping]").addEventListener("click", () => {
+    const controller = screen.querySelector(".midi-controller");
+    controller.open = true;
+    controller.scrollIntoView({block:"start"});
+    controller.querySelector("summary").focus({preventScroll:true});
   });
 
   screen.querySelector("[data-performance-reconnect]").addEventListener("click", async () => {

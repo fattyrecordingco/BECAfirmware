@@ -701,6 +701,12 @@
       .device-identity { position: absolute; top: 22px; left: 130px; width: 230px; margin: 0; color: var(--muted-text); font-size: 10px; line-height: 1.6; overflow-wrap: anywhere; }
       .device-identity strong { color: var(--text); }
       .chart-panel { background: var(--bg); }
+      .control-app:has(#control-midi:not([hidden])) {grid-template-columns:minmax(0,1fr);align-content:start;gap:12px}
+      @media(min-width:860px){
+        .control-app:has(#control-midi:not([hidden])) {grid-template-columns: minmax(0,1fr) minmax(0,1fr);align-items:start}
+        .control-app:has(#control-midi:not([hidden])) {height:100dvh;scrollbar-gutter:stable}
+        .control-app:has(#control-midi:not([hidden])) .control-viewport{grid-area:1/1;position:sticky;top:16px}
+      }
     </style>
     <link rel="stylesheet" href="./src/appearance.css" />
     <script>
@@ -710,6 +716,11 @@
   </head>
   <body>
     <main class="control-app">
+      <aside style="width:min(100%,620px);min-width:0" id="control-midi" hidden>
+        <div id="rack-modes" role="group" aria-label="Instrument mode"></div>
+        <section id="control-rack" aria-label="MIDI channels" hidden></section>
+        <div id="rack-error" role="status"></div>
+      </aside>
       <div class="control-viewport" id="viewport">
         <section class="control-frame">
           <div class="logo-lockup" id="brand-lockup" aria-hidden="true"></div>
@@ -769,7 +780,12 @@
     <script>
       const NOTE_LABELS = ["C", "C'", "D", "D'", "E", "F'", "F", "G", "G'", "A'", "A", "B"];
       const NOTE_NAMES = ["c", "c#", "d", "d#", "e", "f#", "f", "g", "g#", "a#", "a", "b"];
-      const MODE_LABELS = ["notes", "arpeggio", "chords", "drums"];
+      const MODE_LABELS = ["notes", "arpeggio", "chords", "drums","sampler","CC"];
+      const midiRack = window.createRack?.(document.getElementById("control-rack"), (key,value)=>{
+        const error = document.getElementById("rack-error");
+        error.textContent = "";
+        postSet(key,String(value)).catch(()=>{error.textContent="Check the MIDI output and reconnect BECA.";});
+      },document.getElementById("rack-modes"));
       const SCALE_LABELS = ["maj", "min", "dorian", "lyd", "mix", "pent min", "pent maj", "harm min", "phryg", "whole", "maj7", "min7", "dom7", "sus2", "sus4"];
       const NOTE_LENGTHS = ["1/32", "1/16t", "1/16", "1/8t", "1/8", "1/4", "1/2", "1/1"];
       const OUTPUTS = ["ble", "aux out", "serial", "serial+aux", "wifi"];
@@ -1113,7 +1129,7 @@
             if (isAuxOutput()) {
               return clamp((state.live.preset ?? 0) + dir, 0, getSynthPresetNames().length - 1);
             }
-            return clamp((state.live.mode ?? 0) + dir, 0, 3);
+            return clamp((state.live.mode ?? 0) + dir, 0, state.live.lanes ? 5 : 3);
           },
           format: () => isAuxOutput()
             ? shortPresetLabel(state.live.preset_name, state.live.preset ?? 0)
@@ -1234,7 +1250,7 @@
         const viewportHeight = window.visualViewport?.height || window.innerHeight;
         const availableWidth = Math.max(
           1,
-          Math.min(bounds.width || viewportWidth, viewportWidth) - horizontalPadding - 2
+          (window.innerWidth >= 860 && !document.getElementById("control-midi").hidden ? viewportWidth/2-8 : Math.min(bounds.width || viewportWidth, viewportWidth)) - horizontalPadding - 2
         );
         const availableHeight = Math.max(
           1,
@@ -1640,6 +1656,7 @@
       }
 
       function renderMidi() {
+        midiRack?.notes(state.activeNotes);
         el.midiReadout.textContent = state.activeNotes.length
           ? `${state.activeNotes.map((note) => `${NOTE_NAMES[note % 12]}${Math.floor(note / 12) - 1}`).join(" ")} | ${state.chordName}`
           : "--";
@@ -1651,11 +1668,18 @@
       }
 
       function renderSettings() {
+        const panel = document.getElementById("control-midi");
+        const hidePanel = !midiRack || !state.live.lanes;
+        if (panel.hidden !== hidePanel) {
+          panel.hidden = hidePanel;
+          window.frameElement?.classList.toggle("with-midi", !hidePanel);
+          setScale();
+        }
+        midiRack?.render(state.live);
         settingDefinitions.forEach((setting) => {
           const refs = dom.settingButtons.get(setting.id);
           if (!refs) return;
-          const drums = Number(state.live.mode) === 3;
-          refs.button.hidden = drums && ["scale", "root", "lowOctave", "highOctave"].includes(setting.id)
+          refs.button.hidden = Number(state.live.mode) >= 3 && !state.live.multi && !state.live.usb_layers && ["scale", "root", "lowOctave", "highOctave"].includes(setting.id)
             || setting.id === "rest" && Number(state.live.mode) !== 0;
           refs.button.classList.toggle("is-selected", state.selectedSettingId === setting.id && !state.volumeModeActive);
           refs.value.textContent = setting.format();

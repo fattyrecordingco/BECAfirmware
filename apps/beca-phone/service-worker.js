@@ -1,9 +1,10 @@
-const CACHE_NAME = "beca-phone-v1.8.0-sound-controls";
+const CACHE_NAME = "beca-phone-v1.9.0-octave-precision";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./app.css",
   "./app.js",
+  "./midi-rack.js",
   "./protocol.js",
   "./webusb-serial.js",
   "./tablet-link.js",

@@ -16,7 +16,7 @@ export function createMidiController({ host, invoke, controls, change }) {
         <button type="button" class="performance-button" data-midi-learn aria-pressed="false">${icon("learn")}<span>Learn</span></button></div>
       <p class="midi-controller-status" role="status" data-controller-status>Select a MIDI input, choose a control, then Learn.</p>
       <div class="midi-mappings" data-midi-mappings></div>
-      <p class="midi-controller-help">Move a knob or press a pad to assign it. Pickup prevents value jumps. Mappings are saved on this computer and work in Performance.</p>
+      <p class="midi-controller-help">Move a knob or press a pad. Mappings save on this computer.</p>
     </div></details>`;
   const $ = selector => host.querySelector(selector);
   const input = $("#controller-input"), target = $("#controller-target"), learn = $("[data-midi-learn]");

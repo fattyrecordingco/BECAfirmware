@@ -1,5 +1,13 @@
 // Shared inline symbols keep the instrument usable offline and at any scale.
 const paths = {
+  help: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.4" stroke-width="2.4"/>',
+  diagnostics: '<path d="M2 12h5l3-8 4 16 3-8h5"/>',
+  layout: '<path d="M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v5H3zM14 15h7v5h-7z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
+  wave: '<path d="M2 12Q7 -4 12 12T22 12"/>',
+  envelope: '<path d="M2 20 7 4l4 9h6l5 7"/>',
+  effects: '<path d="M4 5v14M9 7v10M14 9v6M19 11v2"/>',
+  lights: '<circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2m0-16-2 2M6 18l-2 2"/>',
   knobs: '<path d="M5 3v7m0 4v7M12 3v11m0 4v3M19 3v2m0 4v12"/><path d="M2 10h6v4H2zm7 4h6v4H9zm7-9h6v4h-6z"/>',
   learn: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/>',
   trash: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',

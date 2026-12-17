@@ -9,7 +9,7 @@ FILES = [
     "apps/beca-phone/recordings.js", "apps/beca-phone/recordings-ui.js",
     "apps/beca-setup/ui/index.html", "apps/beca-setup/ui/control.html",
     "apps/beca-setup/ui/src/main.js", "apps/beca-setup/ui/src/performance.js",
-    "apps/beca-setup/ui/src/performance-instrument.js",
+    "apps/beca-setup/ui/src/performance-instrument.js", "apps/beca-phone/midi-rack.js", "apps/beca-setup/ui/src/midi-routing.js",
 ]
 PHRASES = ["your device. your sound.", "living signal", "midi note garden", "local assistant", "session summary", "unleash your creativity", "seamless experience", "sound journey"]
 errors = []

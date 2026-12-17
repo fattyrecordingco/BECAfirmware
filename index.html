@@ -903,6 +903,7 @@
               <div class="note-strip" id="note-strip" aria-label="Active note strip"></div>
             </section>
 
+            <section id="midi-rack" aria-label="MIDI channels" hidden></section>
             <section class="controls-grid">
               <article class="control-card is-featured">
                 <div class="control-label-row">
@@ -1775,8 +1776,8 @@
           fillSelect(el.controlScale, state.params.scales || [], (value) => value);
           fillSelect(el.controlRoot, NOTE_NAMES);
           fillSelectFromValues(el.controlTs, state.params.time_signatures || []);
-          fillSelect(el.controlLo, Array.from({ length: 9 }, (_, index) => index + 1), (value) => `C${value}`);
-          fillSelect(el.controlHi, Array.from({ length: 9 }, (_, index) => index + 1), (value) => `C${value}`);
+          fillSelect(el.controlLo, Array.from({ length: 8 }, (_, index) => index + 1), (value) => `C${value}`);
+          fillSelect(el.controlHi, Array.from({ length: 8 }, (_, index) => index + 1), (value) => `C${value}`);
           fillSelect(el.controlPreset, state.params.synth_presets || [], (value) => value);
           fillSelect(el.controlFx, state.effects, (value) => value);
           fillSelect(el.controlPal, state.palettes, (value) => value);
@@ -1848,16 +1849,18 @@
           );
         }
 
+        let midiRack;
         function renderRuntime() {
           const runtime = state.runtime;
           if (!runtime) return;
 
           state.auxReady = runtime.aux_ready !== 0;
           state.syncLocked = runtime.daw_lock !== 0;
+          midiRack?.render(runtime);
           const modeName = state.params?.modes?.[runtime.mode] || "Unknown";
           const drums = Number(runtime.mode) === 3;
           el.drumGrid.closest(".control-card").hidden = !drums || Number(runtime.outputmode) === 2;
-          for (const id of ["control-scale", "control-root", "control-lo"]) document.getElementById(id).closest(".control-card").hidden = drums;
+          for (const id of ["control-scale", "control-root", "control-lo"]) document.getElementById(id).closest(".control-card").hidden = Number(runtime.mode) >= 3 && !runtime.multi && !runtime.usb_layers;
           for (const id of ["control-rest", "control-norep"]) document.getElementById(id).closest(".control-card").hidden = Number(runtime.mode) !== 0;
           const scaleName = state.params?.scales?.[runtime.scale] || "Unknown";
           const rootName = NOTE_NAMES[runtime.root] || "--";
@@ -1971,6 +1974,7 @@
         }
 
         function renderNotes() {
+          midiRack?.notes(state.noteList);
           if (!state.noteList.length) {
             el.noteReadout.textContent = "Waiting for notes...";
           } else {
@@ -2324,6 +2328,10 @@
         }
 
         async function init() {
+          import("/play/midi-rack.js").then(({createRack})=>{
+            midiRack = createRack(document.getElementById("midi-rack"), (key,value)=>postSet(key,value).catch(()=>{}));
+            if (state.runtime) midiRack.render(state.runtime);
+          }).catch(()=>{});
           seedVisuals();
           bindEvents();
           window.setInterval(() => {

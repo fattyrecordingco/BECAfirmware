@@ -210,6 +210,47 @@ fn main() -> Result<()> {
             "Edited split did not receive notes"
         );
         command("SET mute 1")?;
+        if saved["lanes"].is_array() && midi_only {
+            command("SET clock 1")?;
+            command("SET mode 4")?;
+            command("SET padbase 36")?;
+            bridge.update_routes(vec![MidiRoute::full("rack", midi_name, false)])?;
+            command("SET mute 0")?;
+            let start = received.lock().unwrap().len();
+            for pads in [8, 12, 16] {
+                command(&format!("SET pads {pads}"))?;
+                command(&format!("SET pad {}", pads - 1))?;
+                thread::sleep(Duration::from_millis(180));
+            }
+            command("SET mode 5")?;
+            thread::sleep(Duration::from_millis(300));
+            command("SET mute 1")?;
+            let events = received.lock().unwrap();
+            let rack = &events[start..];
+            ensure!(
+                !rack.iter().any(|p| p.len() == 3 && matches!(p[0], 0x95 | 0x96) && p[2] > 0),
+                "Sampler leaked to channels 6 or 7"
+            );
+            let status = 0x94;
+            for note in [43, 47, 51] {
+                ensure!(
+                    rack.iter()
+                        .any(|p| p.len() == 3 && p[0] == status && p[1] == note && p[2] > 0),
+                    "Missing sampler hit {status}:{note}"
+                );
+            }
+            for route in saved["ccs"].as_array().unwrap() {
+                if route[0] == 1 {
+                    let st = 0xb0 | (route[1].as_u64().unwrap() as u8 - 1);
+                    ensure!(
+                        rack.iter()
+                            .any(|p| p.len() == 3 && p[0] == st && route[2] == p[1]),
+                        "Missing CC {route}"
+                    );
+                }
+            }
+            println!("PASS: all pad counts on channel 5 and enabled CC routes reached the MIDI input.");
+        }
         bridge.panic()?;
         thread::sleep(Duration::from_millis(100));
         let all = received.lock().unwrap();
@@ -231,6 +272,10 @@ fn main() -> Result<()> {
     })();
     let restore = (|| -> Result<()> {
         command("SET mute 1")?;
+        if saved["lanes"].is_array() && midi_only {
+            command(&format!("SET pads {}", saved["pads"]))?;
+            command(&format!("SET padbase {}", saved["padbase"]))?;
+        }
         if let Some(sound) = sound {
             for key in ["master", "cutoff"] {
                 command(&format!("SET {key} {}", sound[key]))?;

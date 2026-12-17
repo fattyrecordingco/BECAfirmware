@@ -1,5 +1,16 @@
 import { normalizeCommand, parseSerialLine, WriteQueue } from "./protocol.js";
 
+// Decode Group 0 MIDI 2.0 Channel Voice without changing pitch or channel.
+export function unpackVoice([sequence, first, second, timestamp]) {
+  const status = (first >>> 16) & 255;
+  const type = status & 240;
+  if (![first,second,sequence,timestamp].every(n=>Number.isInteger(n) && n>=0 && n<=0xffffffff) ||
+      first>>>24 !== 0x40 || ![0x80,0x90,0xb0].includes(type) || (first & 0x80ff) ||
+      (type !== 0xb0 && (second & 65535))) throw new Error("Invalid BECA UMP.");
+  const value = second >>> 25;
+  return [sequence,status,(first>>>8)&127,type===0x90 ? Math.max(1,value) : value,timestamp];
+}
+
 // The device page is same-origin HTTP; published HTTPS cannot fetch a local HTTP board.
 export class WifiBecaSerial extends EventTarget {
   constructor({ fetch: fetcher = globalThis.fetch?.bind(globalThis), origin = globalThis.location?.origin } = {}) {
@@ -53,6 +64,12 @@ export class WifiBecaSerial extends EventTarget {
     this.abort = new AbortController();
     const info = await this.json("/api/info", undefined, 4000);
     if (!info.browser_midi) throw new Error("Update BECA firmware for browser sound over Wi-Fi.");
+    this.ump = false;
+    if (info.browser_ump === 2) {
+      const {stream} = await this.json("/api/midi?stream=F0000101000000150000000000000000");
+      this.ump = Array.isArray(stream) && stream.some(word=>/^F0010101[0-9A-F]{5}[2367ABEF]/i.test(word))
+        && stream.includes("F0060200000000000000000000000000");
+    }
     this.connected = true;
     this.sequence = undefined;
     this.boot = undefined;
@@ -76,7 +93,10 @@ export class WifiBecaSerial extends EventTarget {
     if (!this.connected) return;
     const start = Date.now();
     try {
-      const payload = await this.json(`/api/midi${this.sequence === undefined ? "" : `?after=${this.sequence}`}`);
+      const query = new URLSearchParams();
+      if (this.sequence !== undefined) query.set("after",this.sequence);
+      if (this.ump) query.set("ump","2");
+      const payload = await this.json("/api/midi"+(query.toString() ? "?"+query : ""));
       this.acceptBatch(payload);
     } catch (error) {
       if (!this.connected) return;
@@ -106,7 +126,8 @@ export class WifiBecaSerial extends EventTarget {
     let discontinuity = false;
     for (const event of batch.events) {
       if (!Array.isArray(event) || ![4, 5].includes(event.length) || !event.every(Number.isInteger)) throw new Error("Invalid BECA MIDI event.");
-      const [next, status, data1, data2, timestamp] = event;
+      if (batch.ump === 2 && event.length !== 4) throw new Error("Invalid BECA UMP size.");
+      const [next, status, data1, data2, timestamp] = batch.ump === 2 ? unpackVoice(event) : event;
       if (status < 128 || status > 239 || data1 < 0 || data1 > 127 || data2 < 0 || data2 > 127) throw new Error("Invalid BECA MIDI bytes.");
       if (sequence !== undefined && next !== ((sequence + 1) >>> 0)) { this.resetStream("sequence gap"); discontinuity = true; }
       sequence = next;
@@ -149,7 +170,7 @@ export class WifiBecaSerial extends EventTarget {
     const reads = { PARAMS: "params", STATE: "state", SYNTH: "synth", PLANT: "plant", NOTES: "notes", WIFI_INFO: "info" };
     if (reads[command]) { this.reply(command, await this.json(`/api/${reads[command]}`)); return; }
     if (command === "PING" || /^TELEMETRY [01]$/.test(command)) { this.reply(command.split(" ")[0], { ok: 1 }); return; }
-    const set = command.match(/^SET ([a-z_]+) ([-\w./]+)$/);
+    const set = command.match(/^SET ([a-z_][a-z0-9_]*) ([-\w./]+)$/);
     if (set) { this.reply("SET", await this.json("/api/set", { key: set[1], value: set[2] })); return; }
     if (command === "SYNTH_TEST") { await this.json("/api/synth/test"); return; }
     if (command === "RANDOMIZE") {

@@ -89,8 +89,18 @@ export class WriteQueue {
         this.items[this.items.length - 1] = { value, resolve, reject, continuous };
         return;
       }
-      if (this.items.length >= 128) { reject(new Error("BECA command queue is full. Wait for the connection to recover.")); return; }
-      this.items.push({ value, resolve, reject, continuous });
+      if (/^@C SET (panic|mute) 1$/.test(value)) {
+        this.items = this.items.filter(item=>{
+          if (!/^@C SET (pad|sendcc|panic) /.test(item.value) && !(value==="@C SET mute 1" && item.value.startsWith("@C SET mute "))) return true;
+          item.resolve(false);
+          return false;
+        });
+        if (this.items.length >= 128) this.items.pop().resolve(false);
+        this.items.unshift({value,resolve,reject,continuous});
+      } else {
+        if (this.items.length >= 128) { reject(new Error("BECA command queue is full. Wait for the connection to recover.")); return; }
+        this.items.push({ value, resolve, reject, continuous });
+      }
       this.#start();
     });
   }

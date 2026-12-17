@@ -47,8 +47,13 @@ jobs:
         run: |
           g++ -std=c++17 -Itests/audio/stubs -I. tests/audio/audio_test.cpp drum_engine.cpp dsp_blocks.cpp -o /tmp/beca-audio-test
           /tmp/beca-audio-test
+          g++ -std=c++17 -Itests/audio/stubs -I. tests/audio/ch345t_test.cpp -o /tmp/beca-ch345t-test
+          /tmp/beca-ch345t-test
           python -m platformio run -e esp32dev
-          python tools/release/prepare_release.py --version 1.2.1 --tag "${{ startsWith(github.ref, 'refs/tags/apps-v') && github.ref_name || 'apps-v0.3.1' }}"
+          PLATFORMIO_BUILD_DIR=.pio/build-bench python -m platformio run --project-conf tools/diagnostics/bench.ini
+          python tools/release/prepare_release.py --version 1.3.0 --tag "${{ startsWith(github.ref, 'refs/tags/apps-v') && github.ref_name || 'apps-v0.4.0' }}"
+          cp .pio/build-bench/bench/firmware.bin dist/firmware-release/bench.bin
+          sha256sum dist/firmware-release/bench.bin | cut -d' ' -f1 > dist/firmware-release/bench.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: beca-firmware
@@ -96,7 +101,10 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Stage included firmware
         shell: bash
-        run: mv apps/beca-setup/src-tauri/resources/firmware/beca-1.2.1-merged.bin apps/beca-setup/src-tauri/resources/firmware/beca-merged.bin
+        run: |
+          cd apps/beca-setup/src-tauri/resources/firmware
+          mv beca-1.3.0-merged.bin beca-merged.bin
+          test -s bench.bin && test -s bench.sha256 || exit 1
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -257,6 +265,7 @@ jobs:
           $zip = Join-Path $env:RUNNER_TEMP "esptool-v$version-windows-amd64.zip"
           $extract = Join-Path $env:RUNNER_TEMP "esptool-v$version-windows-amd64"
           Invoke-WebRequest -Uri "https://github.com/espressif/esptool/releases/download/v$version/esptool-v$version-windows-amd64.zip" -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne "ef0522120afb5e8e673d68726c32e0de416990fc62dc313191721edeb0a74fc6") { throw "esptool checksum mismatch" }
           if (Test-Path $extract) { Remove-Item $extract -Recurse -Force }
           Expand-Archive -Path $zip -DestinationPath $extract -Force
           $exe = Get-ChildItem $extract -Recurse -Filter "esptool.exe" | Select-Object -First 1 -ExpandProperty FullName
@@ -275,6 +284,19 @@ jobs:
       - name: Copy sidecars (macOS/Linux)
         if: runner.os != 'Windows'
         run: |
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            macOS-ARM64) platform=macos-arm64; digest=2b45270273ff96b6394bd6e317b153cf4a42869ca917d2bcebafc9a3cdac0e1e ;;
+            macOS-X64) platform=macos-amd64; digest=dcb6c38cb10e1d7ca5ce658687e4abe47dfda22284857673b55cae010ff5f5ee ;;
+            Linux-X64) platform=linux-amd64; digest=0a9f6c913fccfacac9261eb2acd8060010db5933c18c8e47cb32377eaa7202a3 ;;
+            *) exit 1 ;;
+          esac
+          archive="$RUNNER_TEMP/esptool.tar.gz"
+          curl -fsSL --retry 3 "https://github.com/espressif/esptool/releases/download/v5.2.0/esptool-v5.2.0-$platform.tar.gz" -o "$archive"
+          echo "$digest  $archive" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/esp-tools"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/esp-tools"
+          install -m 755 "$(find "$RUNNER_TEMP/esp-tools" -type f -name esptool -print -quit)" apps/beca-setup/src-tauri/binaries/esptool
+          apps/beca-setup/src-tauri/binaries/esptool version
           cp target/release/beca-bridge apps/beca-setup/src-tauri/binaries/beca-bridge
           cp target/release/beca-flasher apps/beca-setup/src-tauri/binaries/beca-flasher
           cp ~/.cargo/bin/espflash apps/beca-setup/src-tauri/binaries/espflash
@@ -345,6 +367,14 @@ jobs:
             & $signtool verify /pa /v $file.FullName
           }
 
+      - name: Archive Mac updater with executable permissions
+        if: runner.os == 'macOS'
+        run: |
+          cd target/release/bundle/macos
+          arch=x64
+          if [ "$RUNNER_ARCH" = ARM64 ]; then arch=aarch64; fi
+          test -x BECA.app/Contents/Resources/binaries/esptool
+          COPYFILE_DISABLE=1 tar -czf "BECA_0.4.0_${arch}.app.tar.gz" BECA.app
       - name: Upload installer artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -425,7 +455,20 @@ jobs:
           name: beca-apple-release
           path: dist/apple
       - name: Validate and stage all platforms
-        run: python3 tools/release/stage_assets.py --desktop-version 0.3.1 --phone-version 1.7.1 --firmware-version 1.2.1 --tag "$GITHUB_REF_NAME" --phone-url https://fattyrecordingco.github.io/BECAfirmware/ --mac-zip
+        run: python3 tools/release/stage_assets.py --desktop-version 0.4.0 --phone-version 1.9.0 --firmware-version 1.3.0 --tag "$GITHUB_REF_NAME" --phone-url https://fattyrecordingco.github.io/BECAfirmware/ --mac-zip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+        working-directory: apps/beca-setup
+      - name: Sign verified installer files
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          python3 tools/release/sign_updates.py "$GITHUB_REF_NAME"
+          cd dist/publish
+          sha256sum -c SHA256SUMS
       - name: Publish checked downloads and notify release subscribers
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -434,4 +477,4 @@ jobs:
             echo 'Release already exists; refusing to replace published downloads.' >&2
             exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" dist/publish/* --verify-tag --latest --title "BECA 0.3.1 — MIDI Learn" --notes-file docs/releases/apps-v0.3.1.md
+          gh release create "$GITHUB_REF_NAME" dist/publish/* --verify-tag --latest --title "BECA 0.4.0 — MIDI rack and diagnostics" --notes-file docs/releases/apps-v0.4.0.md

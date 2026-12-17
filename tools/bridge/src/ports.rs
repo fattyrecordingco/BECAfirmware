@@ -75,3 +75,63 @@ pub fn list_midi_outputs() -> Result<Vec<MidiOutPort>> {
     };
     Ok(ports)
 }
+
+/// Selected endpoints only. No notes, controller changes or firmware traffic.
+pub fn check_ch345(input: &str, output: &str) -> Result<()> {
+    use anyhow::{anyhow, ensure};
+    use midir::{Ignore, MidiInput};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    let mut rx = MidiInput::new("BECA MIDI check")?;
+    rx.ignore(Ignore::None);
+    let tx = MidiOutput::new("BECA MIDI check")?;
+    let inputs: Vec<_> = rx
+        .ports()
+        .into_iter()
+        .filter(|p| rx.port_name(p).ok().as_deref() == Some(input))
+        .collect();
+    let outputs: Vec<_> = tx
+        .ports()
+        .into_iter()
+        .filter(|p| tx.port_name(p).ok().as_deref() == Some(output))
+        .collect();
+    ensure!(
+        inputs.len() == 1 && outputs.len() == 1,
+        "Choose one distinct MIDI input and output."
+    );
+    let n = SystemTime::now().duration_since(UNIX_EPOCH)?.subsec_nanos();
+    let packet = [
+        0xf0,
+        0x7d,
+        b'B',
+        b'E',
+        b'C',
+        b'A',
+        1,
+        (n & 127) as u8,
+        ((n >> 7) & 127) as u8,
+        0xf7,
+    ];
+    let mut reply = packet;
+    reply[6] = 2;
+    let (done, wait) = std::sync::mpsc::sync_channel(1);
+    let _listener = rx
+        .connect(
+            &inputs[0],
+            "BECA MIDI return",
+            move |_, bytes, _| {
+                if bytes == reply {
+                    let _ = done.try_send(());
+                }
+            },
+            (),
+        )
+        .map_err(|_| anyhow!("MIDI input is busy. Close other MIDI apps and retry."))?;
+    let mut sender = tx
+        .connect(&outputs[0], "BECA MIDI probe")
+        .map_err(|_| anyhow!("MIDI output is busy. Close other MIDI apps and retry."))?;
+    sender.send(&packet)?;
+    wait.recv_timeout(Duration::from_secs(2)).map_err(|_| {
+        anyhow!("No matching reply. Check the MIDI ports, board firmware and GPIO21/22.")
+    })?;
+    Ok(())
+}

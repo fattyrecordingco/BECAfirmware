@@ -1,0 +1,39 @@
+.performance-frame .plant-monitor {
+  background:var(--panel-ghost);
+  color:var(--muted-text);
+  border:1px solid var(--line-soft);
+  border-radius:8px;
+  padding:0 12px 6px;
+  min-width:0;
+  font:12px/1.3 "Segoe UI",sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+.scope-heading,.scope-midi,.scope-window,.instrument-energy,.scope-range {display:flex;align-items:center;gap:12px}
+.scope-heading {min-height:48px}
+.instrument-energy {color:var(--text);font-weight:600;gap:8px}
+.instrument-energy strong {font:600 19px/1.1 Consolas,monospace;color:var(--accent);min-width:4ch}
+.scope-window {margin-left:auto;gap:2px}
+.scope-window button {min-width:44px;min-height:44px;color:var(--muted-text);background:transparent;cursor:pointer;font:600 12px/1 Consolas,monospace;border-radius:4px}
+.scope-window button[aria-pressed=true] {color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
+.scope-window button:hover {background:var(--panel)}
+.scope-plot {position:relative;margin:0 4px 20px 34px;height:clamp(94px,13vh,165px)}
+.scope-plot .instrument-scope {width:100%;height:100%;display:block;fill:none}
+.scope-plot .scope-grid {stroke:var(--line-soft);stroke-width:1;vector-effect:non-scaling-stroke}
+.scope-plot [data-area] {fill:var(--accent);opacity:.11}
+.scope-plot .scope-trace {stroke:var(--accent);stroke-width:2;vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round}
+.scope-dot {position:absolute;right:0;width:7px;height:7px;transform:translate(50%,-50%);border-radius:50%;background:var(--accent);box-shadow:0 0 9px var(--accent)}
+.scope-axis,.scope-time {position:absolute;display:flex;justify-content:space-between;font:11px/1 Consolas,monospace}
+.scope-axis {inset:0 auto 0 -34px;flex-direction:column;text-align:right}
+.scope-time {inset:calc(100% + 3px) 0 auto}
+.scope-midi {height:32px;gap:10px}
+.scope-midi .instrument-notes {display:flex;gap:4px;overflow-x:auto;min-width:0;align-items:center;scrollbar-width:none}
+.scope-midi .note-chip {color:var(--accent);background:var(--panel-muted);padding:4px 7px;border-radius:4px;flex:none;font:600 12px/1.2 Consolas,monospace}
+.scope-range {gap:6px;margin-left:auto}
+.scope-range b {color:var(--text);min-width:4ch}
+.plant-monitor.instrument-offline .scope-plot {opacity:.55}
+@media(max-width:600px){
+  .plant-monitor .instrument-connection,.scope-range {display:none}
+  .scope-heading {gap:2px}
+  .scope-plot {height:85px}
+}
+@media(max-height:550px){.scope-plot {height:68px}}

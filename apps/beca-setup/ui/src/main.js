@@ -1,3 +1,4 @@
+import { createDiagnostics } from "./diagnostics.js";
 import { installUpdateNotice } from "./updates.js";
 import { icon } from "./icons.js";
 import { invoke } from "@tauri-apps/api/core";
@@ -94,17 +95,35 @@ document.querySelector('.setup-guide a').addEventListener("click", (event) => {
   document.body.appendChild(dialog); dialog.showModal();
 });
 
+const diagnostics = createDiagnostics({
+  invoke, listen, state, log:addLog,
+  lock(busy) {
+    state.flashInProgress=busy;
+    el.viewTabs.forEach(tab=>tab.disabled=busy);
+    setWifiControlsEnabled(Boolean(state.selectedPort) && !busy);
+  },
+  async refresh(){
+    await refreshDevice({wifi:false});
+    await refreshTargets({forceReload:false});
+    await diagnostics.ports();
+  },
+  manual:()=>document.querySelector(".setup-guide a").click()
+});
+document.querySelector(".app-root").appendChild(diagnostics.page);
+el.screens.push(diagnostics.page);
+
 if (performancePage) {
   document.querySelector(".app-root").appendChild(performancePage.screen);
   el.screens.push(performancePage.screen);
   const navigation = document.createElement("nav");
   navigation.className = "app-view-navigation";
   navigation.setAttribute("aria-label", "App views");
-  for (const name of ["setup", "control", "performance"]) {
+  for (const name of ["setup", "control", "performance", "diagnostics"]) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "view-tab";
     button.dataset.screen = name;
+    button.title = name[0].toUpperCase()+name.slice(1);
     button.innerHTML = `${icon(name)}<span>${name[0].toUpperCase() + name.slice(1)}</span>`;
     navigation.appendChild(button);
     el.viewTabs.push(button);
@@ -259,6 +278,8 @@ function renderControlPlaceholder(message) {
 }
 
 function switchScreen(screenName) {
+  if (state.flashInProgress && state.activeScreen==="diagnostics") return;
+  if (screenName==="diagnostics") diagnostics.ports();
   if (state.activeScreen !== screenName) state.controlViewGeneration++;
   state.activeScreen = screenName;
   window.localStorage.setItem(VIEW_STORAGE_KEY, screenName);
@@ -273,7 +294,7 @@ function switchScreen(screenName) {
   if (screenName === "control") {
     ensureControlSurfaceLoaded().catch((err) => addLog(`Control screen open failed: ${err}`));
   }
-  if (screenName === "performance" && state.controlMounted) {
+  if (["performance","diagnostics"].includes(screenName) && state.controlMounted) {
     // A single live surface owns the stream; returning to Control remounts it.
     el.controlHost.replaceChildren();
     state.controlMounted = false;
@@ -282,6 +303,7 @@ function switchScreen(screenName) {
 }
 
 function preferredScreen(saved = window.localStorage.getItem(VIEW_STORAGE_KEY)) {
+  if (saved==="diagnostics") return saved;
   if (!state.selectedTargetId || !state.controlReady) {
     return "setup";
   }
@@ -392,14 +414,26 @@ function resetWifiSection() {
   el.wifiSsidManual.value = "";
   el.wifiSsid.innerHTML = '<option value="">Connect BECA first</option>';
   setWifiControlsEnabled(Boolean(state.selectedPort) && !state.flashInProgress && !state.wifiOpInFlight);
-  setWifiStatus("Connect BECA first to configure Wi-Fi over USB.");
+  setWifiStatus("Connect USB to set up Wi-Fi.");
+}
+
+function updateWifiPrompt() {
+  const option = el.wifiSsid.options[0];
+  if (!option || option.value || el.wifiSsid.value || state.wifiOpInFlight) return;
+  if (state.selectedPort && option.textContent === "Connect BECA first") {
+    option.textContent = "Scan networks";
+    setWifiStatus("Optional · 2.4 GHz");
+  } else if (!state.selectedPort && option.textContent === "Scan networks") {
+    option.textContent = "Connect BECA first";
+    setWifiStatus("Connect USB to set up Wi-Fi.");
+  }
 }
 
 function wifiSetupFallbackMessage(err) {
   const text = String(err || "");
   const lower = text.toLowerCase();
   if (lower.includes("bridge is running")) {
-    return "Stop Bridge in Step 4 before Wi-Fi setup.";
+    return "Stop the MIDI bridge before Wi-Fi setup.";
   }
   if (lower.includes("busy") || lower.includes("access is denied") || lower.includes("permission denied")) {
     return "Serial port is busy. Close Arduino Serial Monitor/other serial apps, stop Bridge, wait 3 seconds, then retry.";
@@ -486,7 +520,7 @@ function updateTargetSummary(status) {
   el.targetTransport.textContent = status.transport ? status.transport.toUpperCase() : "--";
   el.targetDetail.textContent =
     describeTarget(target) || status.detail || "Device connected over the local network.";
-  el.selectedTargetStatus.textContent = status.detail || "Device selected.";
+  el.selectedTargetStatus.textContent = status.detail || "";
   el.transportPill.textContent = status.transport
     ? `${status.transport.toUpperCase()} AUTO`
     : "Target needs attention";
@@ -683,11 +717,11 @@ async function refreshWifiInfo() {
     if (info.wifi_error) {
       setWifiStatus(`${info.wifi_error}${info.wifi_hint ? ` ${info.wifi_hint}` : ""}`, "error");
     } else if (info.ssid) {
-      setWifiStatus(`Saved Wi-Fi: ${info.ssid}. Click Save and Reboot to update credentials.`, "ok");
+      setWifiStatus(`Saved Wi-Fi · ${info.ssid}`, "ok");
     } else {
-      setWifiStatus("No Wi-Fi saved yet. Pick a 2.4GHz network and save.");
+      setWifiStatus("Scan for a 2.4 GHz network.");
     }
-    if (info.sta_mac) el.wifiStatus.textContent += ` Wi-Fi MAC: ${info.sta_mac}.`;
+
 
     addLog(`Wi-Fi info: ${JSON.stringify(info)}`);
     return info;
@@ -732,12 +766,14 @@ async function refreshDevice({ wifi = true } = {}) {
       picker.replaceChildren(new Option("Choose your BECA USB port", ""), ...ports.map((p) => new Option(`${p.port_name} · ${p.description || "USB serial"}`, p.port_name)));
     }
     picker.value = state.selectedPort || "";
+    if (previousPort !== state.selectedPort) {
+      updateWifiPrompt();
+      if (state.activeScreen==="diagnostics" && !state.flashInProgress) diagnostics.ports();
+    }
 
     if (state.selectedPort) {
       setConnectStatus(`USB connected · ${state.selectedPort}`, true);
-      el.portChip.textContent = result.description
-        ? `Detected USB bridge: ${result.description}`
-        : "USB serial bridge detected";
+      el.portChip.textContent = result.description || "";
       el.portFixes.innerHTML = "";
     } else {
       setConnectStatus("BECA not detected yet.", false);
@@ -1026,6 +1062,7 @@ window.visualViewport?.addEventListener("resize", setSetupScale);
 
 document.querySelector("#setup-port-select").addEventListener("change", async (event) => {
   state.selectedPort = event.target.value || null;
+  updateWifiPrompt();
   setWifiControlsEnabled(Boolean(state.selectedPort));
   await refreshTargets({ forceReload: true });
 });

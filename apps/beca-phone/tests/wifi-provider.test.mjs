@@ -123,3 +123,28 @@ test("disconnect aborts a pending cold handshake and prevents a late connection"
   assert.equal(serial.connected, false);
   assert.equal(connections, 0);
 });
+
+test("UMP stream preserves channels and rejects damaged packets",async()=>{
+  const {unpackVoice}=await import("../wifi-provider.js");
+  for (let channel=0;channel<16;channel++) for (let value=0;value<128;value++) {
+    for (const cmd of [0x80,0x90,0xb0]) {
+      const first=0x40000000 | ((cmd+channel)<<16) | (74<<8);
+      const packed=(value<<25)>>>0;
+      assert.deepEqual(unpackVoice([3,first,packed,9]),[3,cmd+channel,74,cmd===144&&!value ? 1 : value,9]);
+    }
+  }
+  assert.throws(()=>unpackVoice([1,0x4090ff00,5,20]));
+  assert.throws(()=>unpackVoice([1,0x50900000,5,20]));
+  const calls=[];
+  const serial=new WifiBecaSerial({origin:"http://device",fetch:async(url)=>{
+    calls.push(url.pathname+url.search);
+    if(url.pathname==="/api/info") return Response.json({browser_midi:true,browser_ump:2});
+    if(url.searchParams.has("stream")) return Response.json({stream:["F0010101800002000000000000000000","F0060200000000000000000000000000"]});
+    return Response.json({boot:1,now:0,next:0,events:[]});
+  }});
+  await serial.connect();
+  assert.ok(calls.includes("/api/midi?ump=2"));
+  await serial.send("SET gate7 148");
+  assert.ok(calls.includes("/api/set"));
+  await serial.disconnect();
+});

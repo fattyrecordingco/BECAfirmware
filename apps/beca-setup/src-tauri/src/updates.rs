@@ -5,11 +5,16 @@ use std::time::Duration;
 #[derive(Serialize)]
 pub struct AppUpdate {
     version: String,
+    signed: bool,
 }
 
 fn version_tuple(value: &str) -> Option<[u32; 3]> {
     let parts: Vec<_> = value.split('.').collect();
-    if parts.len() != 3 {
+    if parts.len() != 3
+        || parts
+            .iter()
+            .any(|s| s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()))
+    {
         return None;
     }
     Some([
@@ -40,10 +45,15 @@ fn newer_release(releases: &Value, current: &str) -> Option<AppUpdate> {
                             || name.ends_with(".deb"))
                 })
             });
-            (has_installers && parsed > current).then_some((parsed, version))
+            let signed = release["assets"]
+                .as_array()?
+                .iter()
+                .any(|a| a["name"] == "latest.json");
+            (has_installers && parsed > current).then_some((parsed, version, signed))
         })
-        .max_by_key(|(parsed, _)| *parsed)
-        .map(|(_, version)| AppUpdate {
+        .max_by_key(|(parsed, _, _)| *parsed)
+        .map(|(_, version, signed)| AppUpdate {
+            signed,
             version: version.to_string(),
         })
 }
@@ -67,6 +77,75 @@ pub async fn check_app_update(app: tauri::AppHandle) -> Result<Option<AppUpdate>
         &releases,
         &app.package_info().version.to_string(),
     ))
+}
+
+fn release_root(version: &str) -> String {
+    format!("https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v{version}/")
+}
+
+fn allowed_asset(version: &str, url: &str) -> bool {
+    let Some(suffix) = url.strip_prefix(&format!("{}BECA_{version}_", release_root(version)))
+    else {
+        return false;
+    };
+    matches!(
+        (std::env::consts::OS, std::env::consts::ARCH, suffix),
+        ("windows", "x86_64", "x64-setup.exe" | "x64_en-US.msi")
+            | ("macos", "x86_64", "x64.app.tar.gz")
+            | ("macos", "aarch64", "aarch64.app.tar.gz")
+            | ("linux", "x86_64", "amd64.AppImage" | "amd64.deb")
+    )
+}
+
+#[tauri::command]
+pub async fn install_app_update(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, super::RuntimeState>,
+    version: String,
+) -> Result<(), String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let available = check_app_update(app.clone())
+        .await
+        .map_err(|_| "Check your internet connection.")?
+        .filter(|item| item.version == version && item.signed)
+        .ok_or("Check for updates again.")?;
+    let endpoint = format!("{}latest.json", release_root(&available.version));
+    let updater = app
+        .updater_builder()
+        .endpoints(vec![endpoint
+            .parse()
+            .map_err(|_| "Invalid update address.")?])
+        .and_then(|builder| builder.timeout(Duration::from_secs(30)).build())
+        .map_err(|_| "Update setup failed.")?;
+    let update = updater
+        .check()
+        .await
+        .map_err(|_| "No update for this installer.")?
+        .filter(|update| {
+            update.version == version && allowed_asset(&version, update.download_url.as_str())
+        })
+        .ok_or("No matching update.")?;
+    if super::diagnostics::busy() {
+        return Err("Wait for diagnostics to finish.".into());
+    }
+    // Tauri verifies the signature before returning the bytes.
+    let bytes = update
+        .download(|_, _| {}, || {})
+        .await
+        .map_err(|_| "Could not download or verify the update.")?;
+    let guard = super::diagnostics::reserve()?;
+    let serial = state
+        .serial_op_lock
+        .try_lock()
+        .map_err(|_| "USB is busy. Try again when the transfer finishes.")?;
+    super::stop_bridge_child(state.inner()).await?;
+    update
+        .install(bytes)
+        .map_err(|_| "Installation failed. Check permissions or use Downloads.")?;
+    drop(serial);
+    drop(guard);
+    app.request_restart();
+    Ok(())
 }
 
 #[tauri::command]
@@ -104,5 +183,18 @@ mod tests {
         assert_eq!(newer_release(&releases, "0.3.0").unwrap().version, "0.3.1");
         assert!(newer_release(&releases, "0.3.1").is_none());
         assert!(version_tuple("0.3.2/../../bad").is_none());
+        assert!(version_tuple("+1.0.0").is_none());
+        assert!(!allowed_asset(
+            "0.4.0",
+            "https://example.com/BECA_0.4.0_x64-setup.exe"
+        ));
+        assert!(!allowed_asset(
+            "0.4.0",
+            &format!("{}BECA_0.4.0_../other", release_root("0.4.0"))
+        ));
+        let next = json!([{"tag_name":"apps-v0.4.0","draft":false,"prerelease":false,
+          "assets":[{"name":"BECA_0.4.0_x64_en-US.msi"},{"name":"latest.json"}]}]);
+        assert!(newer_release(&next, "0.3.1").unwrap().signed);
+        assert!(newer_release(&next, "0.4.0").is_none());
     }
 }

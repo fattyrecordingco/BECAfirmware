@@ -1,33 +1,17 @@
 import { captureSound, clamp, mutateSound, PAD_MODES, SOUND_LIMITS } from "./sound-play.js";
 import "./performance-instrument.css";
+import { createPlantScope } from "./plant-scope.js";
 import { icon } from "./icons.js";
 
 const STORAGE_KEY = "beca-sound-variations-v1";
 const SOUND_PARAMETER_COUNT = Object.keys(SOUND_LIMITS).length;
-const leaf = "M100 48.864C100 77.106 77.106 100 48.864 100H0V51.136C0 22.894 22.894 0 51.136 0H100v48.864ZM51.136 11.364c-21.965 0-39.772 17.807-39.772 39.772V81.17l42.005-42.005c2.219-2.219 5.817-2.219 8.036 0 2.219 2.219 2.219 5.817 0 8.036L19.967 88.636h28.897c21.965 0 39.772-17.807 39.772-39.772V11.364H51.136Z";
-const noteNames = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 const setText = (node, value) => { if (node.textContent !== value) node.textContent = value; };
 const setAttribute = (node, name, value) => { if (node.getAttribute(name) !== value) node.setAttribute(name, value); };
 
 export function createInstrumentDeck({ host, getValues, change }) {
   host.innerHTML = `
-    <div class="instrument-topline"><span class="instrument-eyebrow">Signal / expression / variations</span>
-      <button class="performance-button instrument-mute" data-silence aria-pressed="false" disabled>Silence outputs <kbd>M</kbd></button></div>
+    <button class="performance-button instrument-mute" data-silence aria-pressed="false" disabled>${icon("mute")}<span>Mute</span></button>
     <div class="instrument-deck">
-      <section class="instrument-signal" aria-label="Plant activity monitor">
-        <div class="instrument-section-heading"><span>Plant signal</span><span class="instrument-connection" data-signal-state>Waiting</span></div>
-        <div class="instrument-orbit"><svg viewBox="0 0 240 240" aria-hidden="true">
-          <circle cx="120" cy="120" r="94" fill="none" stroke="currentColor" stroke-dasharray="1 7"/>
-          ${Array.from({ length: 8 }, (_, i) => {
-            const angle = i * Math.PI / 4 - Math.PI / 2;
-            return `<g transform="translate(${120 + Math.cos(angle) * 78 - 16} ${120 + Math.sin(angle) * 78 - 16}) scale(.32)"><path data-signal-leaf fill-rule="evenodd" d="${leaf}"/></g>`;
-          }).join("")}</svg>
-          <div class="instrument-energy"><strong data-energy>—</strong><span>plant energy</span></div>
-        </div>
-        <div class="instrument-notes" data-note-chips aria-label="Observed MIDI notes"><span>No notes</span></div>
-        <svg class="instrument-scope" viewBox="0 0 320 52" preserveAspectRatio="none" role="img" aria-label="Recent measured plant energy"><path d="M0 13H320 M0 26H320 M0 39H320" class="scope-grid"/><path data-scope class="scope-trace" d=""/></svg>
-        <p class="instrument-caption">Measured input · recent 24 seconds</p>
-      </section>
       <section class="instrument-expression" aria-label="Sound expression">
         <div class="instrument-section-heading"><label for="expression-mode">Expression</label>
           <select id="expression-mode" aria-label="XY mapping">${Object.entries(PAD_MODES).map(([key, mode]) => `<option value="${key}">${mode.label}</option>`).join("")}</select></div>
@@ -39,16 +23,15 @@ export function createInstrumentDeck({ host, getValues, change }) {
           <span class="expression-point" aria-hidden="true"><span></span></span>
         </div>
         <div class="expression-values"><output data-pad-values>Connect to play</output><button class="instrument-text-button" data-undo aria-label="Undo gesture" title="Undo gesture" disabled>${icon("undo")}</button></div>
-        <p class="instrument-caption" id="expression-help">Drag to shape two controls. Arrow keys move; Shift moves finely.</p>
+        <p class="sr-only" id="expression-help">Drag or use arrows. Hold Shift for finer moves.</p>
       </section>
       <section class="instrument-explore" aria-label="Sound exploration">
         <div class="instrument-section-heading"><span>Variation</span><span class="instrument-mark" aria-hidden="true">✳</span></div>
-        <h2>Mutate</h2><p>Randomize timbre controls.</p>
-        <label class="mutation-amount" for="mutation-amount"><span>Mutation depth</span><output data-depth>45%</output></label>
+        <label class="mutation-amount" for="mutation-amount"><span>Depth</span><output data-depth>45%</output></label>
         <input id="mutation-amount" type="range" min="0.1" max="1" step="0.05" value="0.45">
         <div class="mutation-endpoints"><span>Subtle</span><span>Full</span></div>
-        <button class="performance-button instrument-mutate" data-mutate disabled>✳ Mutate sound</button>
-        <p class="instrument-caption" data-explore-hint>Tempo, key and master unchanged.</p>
+        <button class="performance-button instrument-mutate" data-mutate disabled>Mutate sound</button>
+        <p class="instrument-caption" data-explore-hint></p>
       </section>
     </div>
     <section class="instrument-library" aria-label="Soundscape browser">
@@ -57,7 +40,7 @@ export function createInstrumentDeck({ host, getValues, change }) {
       <div class="instrument-preset-bank" role="group" aria-label="Choose a soundscape"></div>
     </section>
     <section class="instrument-variations" aria-label="Sound variations">
-      <div><span class="instrument-eyebrow">Variations</span><p>Store / recall</p></div>
+      <div><span class="instrument-eyebrow">Variations</span></div>
       ${["A", "B", "C", "D"].map((letter, index) => `<div class="instrument-slot"><button class="variation-recall" data-recall="${index}" disabled aria-label="Recall variation ${letter}"><b>${letter}</b><span>Empty</span><kbd>${index + 1}</kbd></button><button class="variation-save" data-save="${index}" disabled aria-label="Save variation ${letter}">Save ${letter}</button></div>`).join("")}
     </section>
     <div class="instrument-feedback" role="status" data-instrument-feedback></div>`;
@@ -79,7 +62,7 @@ export function createInstrumentDeck({ host, getValues, change }) {
   let pointerId = null;
   let gestureOrigin = null;
   let keyGesture = false;
-  let trace = [];
+  const scope = createPlantScope(host.parentElement.querySelector(".plant-monitor"));
   let variations = [null, null, null, null];
   try {
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
@@ -127,7 +110,7 @@ export function createInstrumentDeck({ host, getValues, change }) {
   }));
   function recall(i) {
     if (!variations[i] || !enabled || rawSine) return;
-    perform(variations[i].values, `Recalling variation ${"ABCD"[i]}. Tempo, key, output and master volume are unchanged.`);
+    perform(variations[i].values, `Recalling variation ${"ABCD"[i]}. `);
   }
   host.querySelectorAll("[data-recall]").forEach((button, i) => button.addEventListener("click", () => recall(i)));
   undoButton.addEventListener("click", () => {
@@ -138,7 +121,7 @@ export function createInstrumentDeck({ host, getValues, change }) {
     message("Previous settings restored.");
     refreshEnabled();
   });
-  mutation.addEventListener("click", () => perform(mutateSound(getValues(), Number($("#mutation-amount").value)), "Variation applied. Undo restores the previous settings."));
+  mutation.addEventListener("click", () => perform(mutateSound(getValues(), Number($("#mutation-amount").value)), "Variation applied."));
   $("#mutation-amount").addEventListener("input", (event) => setText($("[data-depth]"), `${Math.round(Number(event.target.value) * 100)}%`));
   mute.addEventListener("click", () => { if (enabled) change({ mute: Number(getValues().mute) ? 0 : 1 }); });
 
@@ -146,7 +129,7 @@ export function createInstrumentDeck({ host, getValues, change }) {
     if (!enabled || !presets.length) return;
     beforeGesture = null;
     change({ preset: (index + presets.length) % presets.length });
-    message(preservesLevel ? "Loading soundscape at your current master volume." : "This firmware loads the preset’s own volume. Update firmware for level-preserving preset changes.");
+    message(preservesLevel ? "Loading preset…" : "This firmware loads the preset’s own volume. Update firmware for level-preserving preset changes.");
   }
   $("[data-preset-prev]").addEventListener("click", () => selectPreset(Number(getValues().preset) - 1));
   $("[data-preset-next]").addEventListener("click", () => selectPreset(Number(getValues().preset) + 1));
@@ -233,41 +216,22 @@ export function createInstrumentDeck({ host, getValues, change }) {
     setText($("[data-preset-name]"), name);
     const muted = Number(values.mute) === 1;
     setAttribute(mute, "aria-pressed", String(muted));
-    // Keep the keyboard hint separate from the accessible action name.
-    setText(mute.firstChild, muted ? "Resume outputs " : "Silence outputs ");
-    setText($("[data-route-hint]"), [2, 3].includes(Number(values.outputmode)) ? "Aux audio · BECA synth" : "MIDI output · select Aux audio to hear these soundscapes");
-    setText($("[data-explore-hint]"), rawSine ? "Raw sine bypasses timbre controls." : "Tempo, key and master unchanged.");
+    setText(mute.querySelector("span"), muted ? "Resume" : "Mute");
+    const action = muted ? "Resume outputs" : "Silence outputs";
+    setAttribute(mute,"aria-label",action);
+    mute.title = action+" (M)";
+    setText($("[data-route-hint]"), [2, 3].includes(Number(values.outputmode)) ? "BECA synth" : "Aux presets · MIDI output");
+    setText($("[data-explore-hint]"), rawSine ? "Raw sine bypasses timbre controls." : "");
     host.querySelectorAll("[data-preset]").forEach((button) => setAttribute(button, "aria-pressed", String(Number(button.dataset.preset) === Number(values.preset))));
     refreshEnabled();
     paintPad();
   }
-  function signal(snapshot) {
-    const value = Number(snapshot.plant?.value);
-    if (!Number.isFinite(value) || snapshot.stale) return;
-    const now = performance.now();
-    trace.push({ value: clamp(value), at: now });
-    trace = trace.filter((sample) => now - sample.at <= 24000).slice(-60);
-    setText($("[data-energy]"), `${Math.round(value * 100)}%`);
-    host.querySelectorAll("[data-signal-leaf]").forEach((node, i) => node.classList.toggle("is-lit", i < Math.round(value * 8)));
-    $("[data-scope]").setAttribute("d", trace.map((sample, i) => `${i ? "L" : "M"}${(320 - (now - sample.at) / 24000 * 320).toFixed(1)},${(48 - sample.value * 44).toFixed(1)}`).join(" "));
-    const notes = (snapshot.notes?.notes || []).filter((n) => Number.isInteger(n) && n >= 0 && n <= 127).slice(0, 8);
-    const signature = notes.join(",");
-    if ($("[data-note-chips]").dataset.notes !== signature) {
-      $("[data-note-chips]").dataset.notes = signature;
-      $("[data-note-chips]").replaceChildren(...(notes.length ? notes : [null]).map((n) => {
-        const chip = document.createElement("span");
-        chip.textContent = n == null ? "No notes" : `${noteNames[n % 12]}${Math.floor(n / 12) - 1}`;
-        chip.className = n == null ? "" : "note-chip";
-        return chip;
-      }));
-    }
-  }
   paintSlots();
   return {
-    metadata, update, signal,
+    metadata, update, signal:scope.signal,
     setSettled(value) { settled = value; refreshEnabled(); },
-    setReady(value) { enabled = value; if (!value) stopPointer(); setText($("[data-signal-state]"), value ? "Connected" : "Waiting"); host.classList.toggle("instrument-offline", !value); update(); },
+    setReady(value) { enabled = value; if (!value) stopPointer(); scope.setReady(value); host.classList.toggle("instrument-offline", !value); update(); },
     setActive(value) { active = value; if (!value) stopPointer(); },
-    reset() { trace = []; beforeGesture = null; stopPointer(); $("[data-scope]").setAttribute("d", ""); setText($("[data-energy]"), "—"); host.querySelectorAll("[data-signal-leaf]").forEach((node) => node.classList.remove("is-lit")); $("[data-note-chips]").replaceChildren(); $("[data-note-chips]").dataset.notes = ""; }
+    reset() { scope.reset(); beforeGesture = null; stopPointer(); }
   };
 }

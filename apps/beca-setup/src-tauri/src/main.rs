@@ -2,6 +2,7 @@
 
 mod control;
 mod controller;
+mod diagnostics;
 mod updates;
 use controller::{controller_connect, controller_drain, controller_inputs, ControllerState};
 use updates::{check_app_update, open_app_update};
@@ -1005,7 +1006,7 @@ pub(crate) fn run_serial_command_json(
         expected_tag,
         "LIVE" | "STATE" | "PLANT" | "NOTES" | "DRUM" | "SET" | "PARAMS" | "SYNTH" | "SYNTH_TEST"
     );
-    let allow_resend = matches!(expected_tag, "WIFI_INFO" | "WIFI_SCAN" | "PING");
+    let allow_resend = matches!(expected_tag, "WIFI_INFO" | "WIFI_SCAN" | "PING" | "HEALTH");
     let mut per_attempt_timeout_ms = (timeout_ms / attempts as u64).max(2_200);
     if is_wifi_scan_command {
         per_attempt_timeout_ms = per_attempt_timeout_ms.max(7_000);
@@ -1655,6 +1656,7 @@ fn err_to_string<E: std::fmt::Display>(err: E) -> String {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(RuntimeState::default())
         .manage(ControllerState::default())
         .setup(|app| {
@@ -1667,6 +1669,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            diagnostics::run_diagnostics,
             detect_beca_device,
             discover_beca_targets,
             select_control_target,
@@ -1684,6 +1687,7 @@ pub fn run() {
             controller_drain,
             check_app_update,
             open_app_update,
+            updates::install_app_update,
             scan_wifi_networks,
             get_wifi_setup_info,
             save_wifi_credentials,
@@ -1705,6 +1709,14 @@ pub fn run() {
         });
 
     app.run(|app_handle, event| {
+        if diagnostics::busy() {
+            if let tauri::RunEvent::WindowEvent { event: tauri::WindowEvent::CloseRequested { api, .. }, .. } = &event {
+                api.prevent_close();
+            }
+            if let tauri::RunEvent::ExitRequested { api, .. } = &event {
+                api.prevent_exit();
+            }
+        }
         if let tauri::RunEvent::Exit = event {
             let state = app_handle.state::<RuntimeState>();
             if let Err(err) = tauri::async_runtime::block_on(stop_bridge_child(state.inner())) {

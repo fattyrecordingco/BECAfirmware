@@ -24,7 +24,7 @@ async function openPerformance(page, { beforePerformance, waitForReady = true, o
       output_modes: outputModes, led_effects: ["Flow", "Wave"], led_palettes: ["Real palette"],
       ranges: { bpm: [20, 240], voices: [1, 8] }, live_preset: livePreset
     };
-    window.__performanceMock = { runtime, synth, writes: [], snapshots: 0, snapshotBusy: false, readDelay: 0, overlapped: false, inFlight: 0, maxInFlight: 0, delay: 0, failKey: "", stale: false };
+    window.__performanceMock = { params, runtime, synth, writes: [], snapshots: 0, snapshotBusy: false, readDelay: 0, overlapped: false, inFlight: 0, maxInFlight: 0, delay: 0, failKey: "", stale: false };
     const mock = window.__performanceMock;
     window.__controllerMock = { inputs: ["Knobs"], messages: [], overflow: false, connected: null, connections: [] };
     mock.bridge = { running: false, connected: false, routes: [], serial_port: "COM_TEST" }; mock.routeWrites = []; mock.panics = 0;
@@ -63,7 +63,7 @@ async function openPerformance(page, { beforePerformance, waitForReady = true, o
           const state = { ...runtime };
           await new Promise((resolve) => setTimeout(resolve, mock.readDelay));
           mock.snapshotBusy = false;
-          return { state, plant: { raw: 1536, value: 0.4, sine_hz: 1536 }, notes: { notes: [60, 64, 67] }, stale: mock.stale, transport };
+          return { state, plant: { raw: 1536, value: mock.samples?.shift() ?? 0.4, sine_hz: 1536 }, notes: { notes: [60, 64, 67] }, stale: mock.stale, transport };
         }
         if (command === "control_request") {
           let payload;
@@ -421,7 +421,7 @@ test("live MIDI splits can be added, edited and removed while controls continue"
 test("4-channel MIDI switches live, preserves splits, and rolls back a firmware rejection", async ({ page }, testInfo) => {
   await openPerformance(page);
   await page.getByRole("navigation", { name: "App views" }).getByRole("button", { name: "Setup", exact: true }).click();
-  const toggle = page.getByRole("switch", { name: "4-channel MIDI" });
+  const toggle = page.getByRole("switch", { name: "USB multichannel MIDI" });
   const channel = page.getByLabel("Output ch, split 1", { exact: true });
   await expect(toggle).not.toBeChecked();
   await channel.selectOption("9");
@@ -434,7 +434,7 @@ test("4-channel MIDI switches live, preserves splits, and rolls back a firmware 
 
   await page.evaluate(() => { window.__performanceMock.layerError = false; });
   await toggle.press("Space");
-  await expect(page.locator("[data-midi-summary]")).toContainText("Live · 4 channels");
+  await expect(page.locator("[data-midi-summary]")).toContainText("Live · Multichannel");
   await expect(toggle).toBeChecked();
   await expect(channel).toBeHidden();
   await expect(page.getByLabel("Destination, split 1", { exact: true })).toBeVisible();
@@ -446,7 +446,7 @@ test("4-channel MIDI switches live, preserves splits, and rolls back a firmware 
   await expect.poll(() => page.locator(".midi-routing").evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
   await page.getByRole("button", { name: "Stop MIDI bridge", exact: true }).click();
   await page.getByRole("button", { name: "Start MIDI bridge", exact: true }).click();
-  await expect(page.locator("[data-midi-summary]")).toContainText("Live · 4 channels");
+  await expect(page.locator("[data-midi-summary]")).toContainText("Live · Multichannel");
   await toggle.press("Space");
   await expect(page.locator("[data-midi-summary]")).toContainText("Live · 1 splits");
   await expect(channel).toHaveValue("9");
@@ -845,6 +845,27 @@ test("update notice opens the offered release and can be dismissed without chang
   expect(await page.evaluate(() => window.__performanceMock.writes)).toHaveLength(0);
 });
 
+test("signed update waits for a click and falls back safely on verification failure", async ({ page }) => {
+  await openPerformance(page);
+  await page.evaluate(async () => {
+    const { installUpdateNotice } = await import("/src/updates.js");
+    window.__updateCalls = [];
+    installUpdateNotice({ host: document.querySelector(".app-root"), invoke: async (command, args) => {
+      window.__updateCalls.push({ command, args });
+      if (command === "check_app_update") return { version: "0.5.0", signed: true };
+      if (command === "install_app_update") throw "Could not download or verify the update.";
+    } });
+  });
+  const notice = page.locator(".app-update-notice:not([hidden])");
+  await expect(notice).toContainText("Updating restarts BECA");
+  expect(await page.evaluate(() => window.__updateCalls.length)).toBe(1);
+  await notice.getByRole("button", { name: "Update", exact: true }).click();
+  await expect(notice).toContainText("verify the update");
+  expect(await page.evaluate(() => window.__updateCalls.at(-1))).toEqual({ command: "install_app_update", args: { version: "0.5.0" } });
+  await notice.getByRole("button", { name: "Downloads" }).click();
+  expect(await page.evaluate(() => window.__updateCalls.at(-1).command)).toBe("open_app_update");
+});
+
 test("leaving Performance during its initial snapshot cannot re-enable hidden controls", async ({ page }) => {
   await openPerformance(page, { waitForReady: false, beforePerformance: () => page.evaluate(() => { window.__performanceMock.readDelay = 800; }) });
   const nav = page.getByRole("navigation", { name: "App views" });
@@ -854,4 +875,184 @@ test("leaving Performance during its initial snapshot cannot re-enable hidden co
   expect(await page.evaluate(() => window.__controllerMock.connected)).toBe(null);
   await nav.getByRole("button", { name: "Performance", exact: true }).click();
   await expect(page.locator("#performance-bpm")).toBeEnabled();
+});
+
+test("MIDI rack switches modes and edits the selected instrument",async({page},info)=>{
+  await openPerformance(page,{beforePerformance:()=>page.evaluate(()=>{
+    const mock=window.__performanceMock;
+    mock.params.modes.push("Sampler","CC");
+    Object.assign(mock.runtime,{
+      pads:8,padbase:36,multi:0,layercc:0,usb_layers:0,
+      lanes:Array.from({length:5},(_,i)=>[Number(i<4),0,0,100]),
+      ccs:[8,9,11,12].map((c,i)=>[1,c,[1,11,74,71][i],i,[50,77,32,89][i]])
+    });
+  })});
+  const rack=page.locator("[data-rack]");
+  const fixed=await rack.evaluate(el=>[el.offsetHeight,el.nextElementSibling.offsetTop]);
+  const octave=page.locator('[data-slide="lo"]');
+  await octave.press("Home");
+  await octave.press("ArrowRight");
+  await expect(page.locator('[data-rk="lo"]')).toHaveValue("2");
+  await page.locator('[data-play-mode="4"]').click();
+  await page.locator('[data-rk="pads"]').selectOption("16");
+  await expect(page.locator('[data-pad]:visible')).toHaveCount(16);
+  expect(await rack.evaluate(el=>[el.offsetHeight,el.nextElementSibling.offsetTop])).toEqual(fixed);
+  await page.locator('[data-pad="15"]').click();
+  await expect.poll(()=>page.evaluate(()=>window.__performanceMock.writes.map(w=>w.key))).toContain("pad");
+  await page.screenshot({path:info.outputPath("sampler.png")});
+  await page.locator('[data-rk="multi"]').click();
+  await expect(page.locator("[data-part]")).toHaveCount(5);
+  await expect(page.locator('[data-part="4"]')).toHaveAttribute("aria-pressed","true");
+  await page.locator('[data-rk="pads"]').selectOption("12");
+  await expect(page.locator('[data-range]')).toHaveText("36–47");
+  await page.locator("[data-rack]").screenshot({path:info.outputPath("sampler-rack.png")});
+  await page.locator('[data-part="2"]').click();
+  await expect(page.locator('[data-slide="hi"]')).toBeVisible();
+  await page.locator('[data-slide="level"]').press("End");
+  await expect(page.locator('[data-rk="level"]')).toHaveValue("150");
+  const gate=page.locator('[data-rk="gate"]');
+  await gate.fill("193");
+  await gate.press("Tab");
+  await expect.poll(()=>page.evaluate(()=>window.__performanceMock.writes.map(w=>w.key))).toContain("gate3");
+  await page.locator('[data-play-mode="5"]').click();
+  await expect(page.locator(".rk-cc")).toBeVisible();
+  await page.locator('[data-rk="layercc"]').click();
+  await page.locator('[data-rk="ccsrc4"]').selectOption("1");
+  await expect.poll(()=>page.evaluate(()=>window.__performanceMock.writes.map(w=>w.key))).toContain("ccsrc4");
+  await page.locator("[data-rack]").screenshot({path:info.outputPath("channels.png")});
+  expect(await page.locator("[data-rack]").evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(2);
+});
+
+
+test("Control exposes the same pad count, CC assignments and gates",async({page},info)=>{
+  await openPerformance(page);
+  await page.evaluate(()=>Object.assign(window.__performanceMock.runtime,{
+    mode:4,pads:8,padbase:36,multi:0,layercc:0,usb_layers:0,
+    lanes:Array.from({length:5},(_,i)=>[Number(i<4),0,0,100]),
+    ccs:[8,9,11,12].map((c,i)=>[1,c,[1,11,74,71][i],i,255])
+  }));
+  await page.getByRole("navigation",{name:"App views"}).getByRole("button",{name:"Control",exact:true}).click();
+  const frame=page.frameLocator(".control-surface-frame");
+  await frame.locator('[data-rk="pads"]').selectOption("12");
+  await expect(frame.locator("[data-pad]:visible")).toHaveCount(12);
+  await frame.locator('[data-play-mode="5"]').click();
+  await frame.locator('[data-rk="ccnum1"]').fill("35");
+  await frame.locator('[data-rk="ccnum1"]').press("Tab");
+  await expect.poll(()=>page.evaluate(()=>window.__performanceMock.writes.map(w=>w.key))).toContain("ccnum1");
+  await frame.locator('[data-rk="multi"]').click();
+  await expect(frame.locator('[data-rk="gate"]')).toBeVisible();
+  await page.screenshot({path:info.outputPath("control-cc.png")});
+});
+
+test("Graph zoom, help and module visibility leave the instrument unchanged", async ({page},info)=>{
+  await openPerformance(page);
+  const changes = () => page.evaluate(()=>window.__performanceMock.writes.length);
+  const before = await changes();
+  const graph = page.locator(".instrument-scope");
+  await expect(graph).toBeVisible();
+  await expect(page.locator("[data-energy]")).toHaveText("40%");
+  for (const n of [6,12,24]) {
+    const zoom = page.getByRole("button",{name:n+" seconds",exact:true});
+    await zoom.click();
+    await expect(zoom).toHaveAttribute("aria-pressed","true");
+    await expect(page.locator(".scope-time span").first()).toHaveText("−"+n+"s");
+  }
+  await page.getByRole("button",{name:"Performance help"}).click();
+  await expect(page.locator("#play-help")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#play-help")).toBeHidden();
+  await page.getByRole("button",{name:"Focus controls"}).click();
+  const osc = page.getByRole("button",{name:"Oscillators module"});
+  await osc.click();
+  await expect(page.locator("#performance-wave_a")).toBeHidden();
+  await expect(graph).toBeVisible();
+  await page.locator(".module-picker").scrollIntoViewIfNeeded();
+  await page.screenshot({path:info.outputPath("modules.png")});
+  await page.locator(".module-picker").getByRole("button",{name:"All",exact:true}).click();
+  await expect(page.locator("#performance-wave_a")).toBeVisible();
+  expect(await changes()).toBe(before);
+  await page.getByRole("button",{name:"Map MIDI controls"}).click();
+  await expect(page.locator("#controller-input")).toBeVisible();
+  const nav=page.getByRole("navigation",{name:"App views"});
+  await nav.getByRole("button",{name:"Setup",exact:true}).click();
+  await expect(page.locator("#wifi-status")).not.toContainText("Connect");
+  await expect(page.locator("[data-midi-status]")).not.toContainText("Connect");
+  await page.getByRole("button",{name:"USB connection help"}).click();
+  await expect(page.locator("#tip-usb")).toBeVisible();
+  await page.locator("#tip-usb button").click();
+  await expect(page.locator("#tip-usb")).toBeHidden();
+});
+
+test("Graph history uses measured time and zooms without sending MIDI", async ({page},info)=>{
+  await openPerformance(page,{beforePerformance:()=>page.evaluate(()=>{
+    const mock=window.__performanceMock;
+    mock.params.modes.push("Sampler","CC");
+    Object.assign(mock.runtime,{
+      pads:8,padbase:36,multi:0,layercc:0,usb_layers:0,
+      lanes:Array.from({length:5},(_,i)=>[Number(i<4),0,0,100]),
+      ccs:[8,9,11,12].map((c,i)=>[1,c,[1,11,74,71][i],i,255])
+    });
+  })});
+  const scope=page.locator(".plant-monitor");
+  const bounds=await scope.boundingBox();
+  await page.evaluate(()=>{ window.__performanceMock.samples=[.99,.1,.18,.27,.25,.32,.49,.35,.3,.28,.21,.23,.22,.38,.43,.72,.69,.38,.29,.26,.3,.34,.33,.41,.53,.45,.62,.65,.38,.24,.31,.39,.45]; });
+  await expect.poll(()=>page.evaluate(()=>window.__performanceMock.samples.length),{timeout:22000}).toBeLessThan(5);
+  await expect(scope.locator("[data-high]")).toHaveText("99%");
+  await expect(scope.locator("[data-low]")).toHaveText("10%");
+  await scope.getByRole("button",{name:"12 seconds"}).click();
+  await expect(scope.locator("[data-high]")).toHaveText("72%");
+  await expect(scope.locator("[data-scope]")).toHaveAttribute("d",/^M.+L/);
+  expect(await scope.boundingBox()).toEqual(bounds);
+  await page.screenshot({path:info.outputPath("graph.png")});
+  await scope.getByRole("button",{name:"24 seconds"}).click();
+  await expect(scope.locator("[data-high]")).toHaveText("99%");
+  expect(await page.evaluate(()=>window.__performanceMock.writes)).toEqual([]);
+});
+
+test("Diagnostics separates firmware repair from the CH345T MIDI check",async({page},info)=>{
+  await openPerformance(page);
+  await page.evaluate(()=>{
+    const api=window.__TAURI_INTERNALS__,original=api.invoke;
+    const calls=window.diagCalls=[];
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}};
+    let event;
+    api.transformCallback=cb=>{event=cb;return 5;};
+    api.invoke=async(command,args)=>{
+      if(command!=="run_diagnostics")return original(command,args);
+      calls.push(args);
+      const send=(key,note)=>event({payload:{key,status:"ok",note}});
+      send("app","BECA 0.4.0 · Windows");
+      send("inputs","1 available");
+      send("outputs","2 available");
+      if(args.profile==="standard"){
+        send("usb","COM_TEST");
+        send("identity","Standard BECA");
+        send("settings","Saved music settings match");
+        send("restore","Firmware written and verified");
+      } else send("midi","BECA replied through MOUT and MIN");
+      await new Promise(resolve=>setTimeout(resolve,200));
+    };
+  });
+  const nav=page.getByRole("navigation",{name:"App views"});
+  await nav.getByRole("button",{name:"Diagnostics"}).click();
+  const view=page.locator(".diag-screen");
+  await view.locator("[data-run]").click();
+  await expect(nav.getByRole("button",{name:"Control",exact:true})).toBeDisabled();
+  await expect(view.getByText("Checks complete")).toBeVisible();
+  await expect(view.getByText("Saved music settings match")).toBeVisible();
+  await page.screenshot({path:info.outputPath("diagnostics.png")});
+  await view.locator("[data-guide]").click();
+  await expect(view.locator("#diagnostic-help")).toBeVisible();
+  await view.locator("[data-close]").click();
+  await view.locator("[data-fix]").click();
+  await expect(view.getByText("Firmware restored")).toBeVisible();
+  await view.locator("[data-profile]").selectOption("ch345t");
+  await expect(view.getByText("Restore firmware",{exact:true})).toHaveCount(0);
+  await view.locator("[data-in]").selectOption("Knobs");
+  await view.locator("[data-out]").selectOption("BECA Pads");
+  await view.locator("[data-run]").click();
+  await expect(view.getByText("BECA replied through MOUT and MIN")).toBeVisible();
+  await expect(view.locator("[data-run]")).toBeEnabled();
+  expect(await page.evaluate(()=>window.diagCalls.map(c=>[c.profile,c.fix]))).toEqual([["standard",false],["standard",true],["ch345t",false]]);
+  expect(await view.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(2);
 });

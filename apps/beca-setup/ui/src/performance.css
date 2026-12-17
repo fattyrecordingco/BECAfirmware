@@ -31,17 +31,6 @@
 .performance-header h1 { margin: 4px 0 0; font-family: var(--display); font-size: 32px; letter-spacing: -1px; }
 .performance-header p { margin: 0; line-height: 1.5; }
 
-.performance-monitor {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-  padding: 12px 0;
-  margin-top: 12px;
-  border-bottom: 1px solid var(--line-soft);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
 .performance-status { min-height: 18px; margin: 8px 0 12px; line-height: 1.5; font-size: 11px; color: var(--muted-text); }
 .performance-error { color: var(--text); }
 .performance-sine-hint { padding: 12px; background: var(--panel-ghost); line-height: 1.5; border-radius: 8px; }
@@ -149,7 +138,6 @@
 .performance-logo { color: var(--accent); width: 44px; }
 .performance-brand { color: var(--accent); }
 .performance-header h1 { font-size: 25px; }
-.performance-monitor { border-color: var(--line-soft); color: var(--muted-text); margin-top: 8px; padding: 10px 0; }
 .performance-status, .performance-controls-heading p, .performance-value span, .performance-diagnostics { color: var(--muted-text); }
 .performance-error { color: var(--text); }
 .performance-live-strip { grid-template-columns: 1fr 1fr .8fr 1.1fr auto auto; padding: 12px; gap: 14px; background: var(--panel); border-color: var(--line-soft); border-radius: 6px; }
@@ -187,3 +175,73 @@
   .performance-live-strip { grid-template-columns: 1fr 1fr; }
   .performance-live-strip [data-controls-focus] { justify-self: end; }
 }
+
+/* Compact, always-accessible transport. */
+.performance-screen .performance-frame {padding:12px;max-width:1460px;font-family:"Segoe UI",sans-serif;font-size:13px}
+.performance-header {gap:8px;margin-bottom:8px}
+.performance-identity {gap:10px}
+.performance-identity h1 {font:600 19px/1.2 "Segoe UI",sans-serif;letter-spacing:-.4px}
+.performance-logo {width:38px}
+.performance-header [data-performance-device] {min-width:0;margin-inline:auto 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted-text)}
+.performance-header .performance-button,.performance-live-strip .performance-button {min-width:44px;min-height:44px;padding:8px}
+.performance-frame .performance-status {margin:3px 0 6px;font-size:12px;line-height:1.35}
+.performance-frame .performance-live-strip {gap:10px;padding:8px 10px;grid-template-columns:1.35fr 1fr 1fr 1.15fr auto auto;align-items:end}
+.performance-frame .performance-live-strip .instrument-mute,.performance-frame .performance-live-strip [data-controls-focus] {grid-column:auto}
+.performance-live-strip .performance-button {font-size:12px}
+.performance-frame .performance-live-strip .performance-field {gap:2px 6px}
+.performance-frame .performance-live-strip .performance-field label {font-size:12px;align-self:center}
+.performance-frame .performance-live-strip .performance-value {max-width:78px}
+.performance-frame .performance-live-strip .performance-value input {min-height:26px;font-size:12px;appearance:auto}
+.performance-live-strip input[type=number]::-webkit-inner-spin-button {opacity:1;margin:0}
+.performance-frame .performance-live-strip input[type=range] {min-height:32px}
+.performance-frame .performance-live-strip select {font-size:13px}
+.performance-screen .plant-monitor {margin-top:8px}
+.performance-screen [data-rack-modes] {margin-top:8px}
+.performance-screen [data-rack-modes][hidden] {display:none}
+.performance-screen [data-rack] {margin-top:8px}
+.performance-diagnostics span {display:block;margin-top:8px}
+.performance-controls-heading,.performance-controls-focus .performance-controls-heading {display:block;margin:16px 0 12px}
+.performance-controls-heading h2 {font:600 16px/1.2 "Segoe UI",sans-serif;letter-spacing:0;margin-bottom:10px}
+.module-picker {display:flex;flex-wrap:wrap;gap:6px}
+.module-picker button {min-height:44px;padding:6px 10px;font-size:12px}
+.module-picker button[aria-pressed=true] {background:var(--panel-muted);color:var(--accent);border-color:var(--accent)}
+.performance-grid .module-folded {display:none}
+.performance-grid {grid-template-columns:repeat(auto-fit,minmax(min(345px,100%),1fr));align-items:start;gap:10px}
+.performance-grid .performance-card {padding:12px;gap:10px}
+.performance-grid .performance-card:only-child {width:100%}
+.performance-grid .performance-field label,.performance-grid .performance-field select {font-size:12px}
+.performance-grid .performance-card legend {color:var(--accent);font-family:"Segoe UI",sans-serif;font-size:13px;letter-spacing:0}
+.performance-screen {scroll-padding:102px 0 18px}
+@media(min-width:1200px){
+  .performance-frame:has(.module-folded) .performance-card {grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
+}
+@media(max-width:890px){
+  .performance-frame .performance-live-strip {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .performance-frame .performance-live-strip [data-controls-focus] {max-width:none}
+  .performance-screen {scroll-padding-top:175px}
+}
+@media(max-width:620px){
+  .performance-screen {inset-inline:6px}
+  .performance-screen .performance-frame {padding:8px}
+  .performance-frame .performance-live-strip {gap:6px;grid-template-columns:repeat(2,minmax(0,1fr));position:static}
+  .performance-screen {scroll-padding-top:5px}
+  .performance-header [data-performance-device] {display:none}
+  .performance-identity {margin-right:auto;gap:5px}
+  .performance-identity h1 {font-size:15px}
+  .performance-header {gap:4px}
+  .performance-header .performance-logo {width:27px}
+  .performance-frame .performance-live-strip .performance-field label {font-size:11px}
+  .performance-live-strip [data-controls-focus] {justify-self:stretch}
+  .performance-live-strip .performance-value span {display:none}
+}
+@media(max-height:550px){.performance-frame .performance-live-strip {position:static}.performance-screen {scroll-padding-top:6px}}
+
+.performance-screen [popovertarget="play-help"] {color:var(--muted-text);border-color:transparent;background:transparent}
+.performance-screen [popovertarget="play-help"] svg {width:18px;height:18px}
+.performance-frame .performance-status{height:2.7em;overflow:auto;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.performance-grid .performance-value {width:min(100%,108px);min-height:34px}
+.performance-grid .performance-value input{max-width:84px;font-variant-numeric:tabular-nums}
+.performance-value input[type=number]::-webkit-inner-spin-button{opacity:1}
+.performance-card .performance-field>label{min-height:2.6em}
+.performance-card .performance-field:focus-within>label{font-weight:inherit}
+.performance-screen .instrument-feedback {min-height:2.8em;font-variant-numeric:tabular-nums}

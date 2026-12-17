@@ -369,7 +369,7 @@ fn connect_port(name: &str, layers: bool) -> Result<DevicePort> {
     if layers {
         if !supports_layers {
             return Err(anyhow!(
-                "Install BECA firmware with 4-channel MIDI support."
+                "Install BECA firmware with USB multichannel MIDI support."
             ));
         }
         port.write_all(layers_command(true))?;
@@ -492,7 +492,7 @@ fn worker(
                             }
                             Some(_) => {
                                 let _ = c.reply.send(Err(anyhow!(
-                                    "Install BECA firmware with 4-channel MIDI support."
+                                    "Install BECA firmware with USB multichannel MIDI support."
                                 )));
                             }
                             None if !*enabled => {

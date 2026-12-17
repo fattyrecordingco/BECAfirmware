@@ -24,7 +24,7 @@ MIMES = {
 
 
 def render_header() -> tuple[str, int, int]:
-    required = {"index.html", "app.js", "app.css", "protocol.js", "phone-audio.js", "wifi-provider.js", "beca-synth.wasm",
+    required = {"index.html", "app.js", "midi-rack.js", "app.css", "protocol.js", "phone-audio.js", "wifi-provider.js", "beca-synth.wasm",
                 "recordings.js", "recordings-ui.js", "recording-formats.js"}
     files = sorted(p for p in DIST.rglob("*") if p.is_file() and p.suffix in MIMES)
     names = {p.relative_to(DIST).as_posix() for p in files}
@@ -43,6 +43,7 @@ def render_header() -> tuple[str, int, int]:
             raise SystemExit(f"Stale phone build: {name}. Rebuild before embedding.")
         digest.update(name.encode() + b"\0" + raw)
         packed = gzip.compress(raw, compresslevel=9, mtime=0)
+        packed = packed[:9] + b"\xff" + packed[10:]  # Normalize gzip OS across Python versions.
         symbol = f"DEVICE_PLAYER_ASSET_{i}"
         lines.append(f"// {name}: {len(raw)} bytes, gzip {len(packed)} bytes")
         lines.append(f"static const uint8_t {symbol}[] PROGMEM = {{")

@@ -22,18 +22,22 @@
       </a>
       <button id="updateButton" class="update-button hidden" type="button">Update</button>
       <button id="installButton" class="icon-button hidden" type="button" aria-label="Install app" title="Install app">↓</button>
+      <button id="panicButton" class="action-button" type="button" title="Release all notes">Panic</button>
       <button id="connectButton" class="connect-button" type="button">
         <span class="status-dot" aria-hidden="true"></span><span>Connect USB</span>
       </button>
     </header>
 
     <main>
-      <section class="panel play-deck" aria-label="Play and record">
+      <div class="transport">
+      <section class="panel play-deck" aria-label="Play">
         <div class="mode-buttons" role="group" aria-label="Instrument mode">
           <button type="button" data-play-mode="0" aria-pressed="true">Notes</button>
           <button type="button" data-play-mode="1" aria-pressed="false">Arp</button>
           <button type="button" data-play-mode="2" aria-pressed="false">Chords</button>
           <button type="button" data-play-mode="3" aria-pressed="false">Drums</button>
+          <button type="button" data-play-mode="4" aria-pressed="false" disabled>Sampler</button>
+          <button type="button" data-play-mode="5" aria-pressed="false" disabled>CC</button>
         </div>
         <div class="play-tools">
           <section class="sound-controls" aria-label="Sound">
@@ -58,29 +62,33 @@
               <button id="muteButton" class="action-button" type="button" aria-label="Mute BECA" title="Mute BECA" aria-pressed="false" disabled>
                 <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 10l5 5m0-5-5 5"/></svg><span>Mute</span>
               </button>
-              <button id="panicButton" class="action-button" type="button" title="Release all notes">Panic</button>
+
             </div>
             <p id="audioStatus" role="status">Loading sound…</p>
           </section>
-          <section class="recording-panel" aria-labelledby="recordTitle">
-            <div class="recording-heading">
-              <h2 id="recordTitle">Record</h2>
-              <button id="openRecordings" class="action-button" type="button" aria-haspopup="dialog">
-                <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 3h9v10H3z"/></svg><span>Recordings</span>
-              </button>
-            </div>
-            <div class="recording-controls" role="group" aria-label="Recording type">
-              <button class="action-button record-button" data-record="audio" aria-label="Record audio" type="button"><span class="record-mark" aria-hidden="true"></span><span>Audio</span></button>
-              <button class="action-button record-button" data-record="midi" aria-label="Record MIDI" type="button"><span class="record-mark" aria-hidden="true"></span><span>MIDI</span></button>
-              <button class="action-button record-button" data-record="both" aria-label="Record audio and MIDI" type="button"><span class="record-mark" aria-hidden="true"></span><span>Both</span></button>
-            </div>
-            <div class="recording-status">
-              <span id="recordingStatus" role="status"></span><span id="recordingTime"></span>
-            </div>
-          </section>
+
         </div>
       </section>
 
+      <section id="midiRack" aria-label="MIDI channels" hidden></section>
+      <section class="recording-panel panel" aria-labelledby="recordTitle">
+        <div class="recording-heading">
+          <h2 id="recordTitle">Record</h2>
+          <button id="openRecordings" aria-label="Recordings" title="Recordings" class="action-button" type="button" aria-haspopup="dialog">
+            <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 3h9v10H3z"/></svg><span>Recordings</span>
+          </button>
+        </div>
+        <div class="recording-controls" role="group" aria-label="Recording type">
+          <button class="action-button record-button" data-record="audio" aria-label="Record audio" type="button"><span class="record-mark" aria-hidden="true"></span><span>Audio</span></button>
+          <button class="action-button record-button" data-record="midi" aria-label="Record MIDI" type="button"><span class="record-mark" aria-hidden="true"></span><span>MIDI</span></button>
+          <button class="action-button record-button" data-record="both" aria-label="Record audio and MIDI" type="button"><span class="record-mark" aria-hidden="true"></span><span>Both</span></button>
+        </div>
+        <div class="recording-status">
+          <span id="recordingStatus" role="status"></span><span id="recordingTime"></span>
+        </div>
+      </section>
+      </div>
+      <div class="monitor">
       <section id="liveDeck" class="live-deck panel" aria-labelledby="signalTitle">
         <header class="live-deck-header">
           <h1 id="signalTitle">Plant activity</h1>
@@ -91,7 +99,10 @@
             <div class="live-section-title"><span>LAST 24 S</span><strong id="plantValue">—</strong><span id="signalTrend" class="pill green">Waiting</span></div>
             <svg class="plant-scope" viewBox="0 0 600 150" preserveAspectRatio="none" role="img" aria-label="Recent plant energy over 24 seconds">
               <path class="scope-grid" d="M0 37.5H600 M0 75H600 M0 112.5H600"></path>
+              <defs><linearGradient id="scopeFill" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".42"/><stop offset="1" stop-color="currentColor" stop-opacity=".015"/></linearGradient></defs>
+              <path id="plantArea" fill="url(#scopeFill)"/>
               <path id="plantTrace" class="scope-trace" d=""></path>
+              <circle id="plantTip" cx="595" cy="142" r="5" opacity="0" fill="currentColor"/>
             </svg>
             <div class="signal-stats" aria-label="Plant signal summary">
               <div><span>NOW</span><strong id="signalNow">—</strong></div>
@@ -119,12 +130,13 @@
         <div><span>LAST NOTE</span><strong id="noteStatus">—</strong></div>
       </section>
 
+      </div>
       <nav class="tabs" aria-label="Controller sections">
-        <button class="tab active" data-tab="controller" type="button">Controller</button>
-        <button class="tab" data-tab="synth" type="button">Synth</button>
-        <button class="tab" data-tab="performance" type="button">Performance</button>
-        <button class="tab" data-tab="settings" type="button">Settings</button>
-        <button class="tab" data-tab="console" type="button">Console</button>
+        <button class="tab active" data-tab="controller" type="button" aria-label="Controller" title="Controller"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v5H4zM14 15h6v5h-6z"/></svg>Play</button>
+        <button class="tab" data-tab="synth" type="button" aria-label="Synth" title="Synth"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q7 -4 12 12T22 12"/></svg>Synth</button>
+        <button class="tab" data-tab="performance" type="button" aria-label="Performance" title="Performance"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6M8 5v14M12 2v20M16 8v8M20 6v12"/></svg>Perform</button>
+        <button class="tab" data-tab="settings" type="button" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6m4 0h8M3 17h10m4 0h4M9 4h4v6H9zM13 14h4v6h-4z"/></svg>Settings</button>
+        <button class="tab" data-tab="console" type="button" aria-label="Console" title="Console"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6 6-6 6m9 0h9"/></svg>Console</button>
       </nav>
 
       <section id="controller" class="tab-page active">
@@ -135,7 +147,7 @@
       </section>
 
       <section id="synth" class="tab-page">
-        <div class="section-heading"><h2>Synth</h2><button id="resetPreset" class="text-button" type="button" disabled>Reset preset</button></div>
+        <div class="section-heading"><h2>Synth</h2><button type="button" class="tip-toggle" aria-label="Synth help" popovertarget="synthTip"><span aria-hidden="true">i</span></button><div id="synthTip" popover class="play-tip"><strong>Synth</strong><p>Drag a knob vertically. Drag the pad to change two values. Use the arrow keys or hold Shift for finer steps.</p><button type="button" popovertarget="synthTip" popovertargetaction="hide">Close</button></div><button id="resetPreset" class="text-button" type="button" disabled>Reset preset</button></div>
         <article class="panel expression-card" aria-labelledby="expressionTitle">
           <h2 id="expressionTitle">XY pad</h2>
           <label class="sr-only" for="playgroundMode">Pad controls</label>
@@ -148,17 +160,17 @@
             <span class="expression-point" aria-hidden="true"></span>
           </div>
           <div class="expression-readout"><output id="expressionValues">Connect to shape sound</output><span>X / Y</span></div>
-          <p id="expressionHelp" class="instrument-caption">Drag or use the arrow keys. Hold Shift for finer steps.</p>
+          <p id="expressionHelp" class="sr-only">Drag or use the arrow keys. Hold Shift for finer steps.</p>
         </article>
         <div id="synthControls" class="control-grid"></div>
-        <p class="instrument-caption">Drag knobs up or down. Use arrow keys for fine steps; Shift-drag for precision.</p>
+
       </section>
 
       <section id="performance" class="tab-page">
         <div class="section-heading"><h2>Performance</h2><button id="randomizeButton" class="text-button" type="button" disabled>Randomize</button></div>
         <div id="performanceControls" class="control-grid"></div>
         <article class="panel arp-panel" data-modes="1" hidden><h2>Plant arpeggiator</h2>
-          <p class="instrument-caption">Browser arp: follows plant contour. Device AUX and MIDI use BECA’s pattern.</p>
+          <p class="instrument-caption">Browser arp follows the plant. Aux and MIDI use BECA’s pattern.</p>
           <p id="arpReadout" role="status">Waiting for notes</p>
           <div id="arpControls" class="control-grid"></div>
         </article>
@@ -192,13 +204,13 @@
         </article>
       <section id="compatibilityNotice" class="notice warning hidden" role="status"></section>
 
-        <div class="section-heading"><div><p class="eyebrow">ROUTING</p><h2>Device output</h2></div><span id="auxReadiness" class="pill">Waiting for device</span></div>
+        <div class="section-heading"><div><h2>Device output</h2></div><span id="auxReadiness" class="pill">Waiting for device</span></div>
         <div id="outputModes" class="output-grid" role="radiogroup" aria-label="Audio output mode"></div>
 
 
         <article class="panel wifi-player-settings">
           <h2>Wi-Fi instrument</h2>
-          <p class="instrument-caption">Join BECA’s Wi-Fi or the same home network / hotspot. Enter BECA’s address, then Connect Wi-Fi and Listen on the device page.</p>
+          <p class="instrument-caption">Join BECA’s network and enter its address.</p>
           <form id="wifiOpenForm" class="wifi-settings-grid">
             <label for="wifiHost">BECA IP address or hostname</label>
             <input id="wifiHost" value="192.168.4.1" autocapitalize="none" autocomplete="off" spellcheck="false" required>
@@ -208,7 +220,7 @@
       <details id="networkSettings" class="connection-help panel">
         <summary>Wi-Fi &amp; phone hotspot</summary>
         <p>Wi-Fi MAC: <strong id="wifiMac">Connect BECA to view</strong> <button id="copyWifiMac" class="text-button" type="button" disabled>Copy MAC</button></p>
-        <p class="instrument-caption">Use this address for manual home-router registration. It is BECA’s Wi-Fi address, separate from its setup access point and Bluetooth.</p>
+        <p class="instrument-caption">Use this MAC for router registration.</p>
         <p id="wifiNetwork">Connect BECA to view its network.</p>
         <form id="wifiForm" class="wifi-settings-grid">
           <label for="hotspotSsid">Home Wi-Fi or phone hotspot name (SSID)</label>
@@ -223,7 +235,7 @@
           <li>On Android, connect BECA by USB, enter the hotspot name and password above, then save. Home Wi-Fi uses the same form. BECA tests the connection before saving.</li>
           <li>On iPhone/iPad or without USB, join BECA’s setup Wi-Fi and open <a id="wifiSetupLink" href="http://192.168.4.1/setup" target="_blank" rel="noopener">BECA Wi-Fi settings</a>. If this phone cannot run a hotspot while joined to BECA, use a second device for setup while this phone hosts the hotspot.</li>
         </ol>
-        <p class="instrument-caption">Keep BECA powered and the hotspot enabled. After saving, reconnect the app; Wi-Fi controls use BECA’s new IP address from the router/hotspot client list. Some phones isolate hotspot clients; Android USB control remains available.</p>
+        <p class="instrument-caption">After saving, reconnect with the new IP shown in your router or hotspot. If the hotspot isolates devices, use USB.</p>
       </details>
       <details id="appleConnectionHelp" class="connection-help">
         <summary>Connect directly on iPhone, iPad or Mac</summary>
@@ -304,7 +316,7 @@
       <audio id="recordingPreview" controls aria-label="Recording playback" hidden></audio>
     </dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
-    <footer><span id="appVersion">v1.8.0</span></footer>
+    <footer><span id="appVersion">v1.9.0</span></footer>
     <script type="module" src="./app.js"></script>
   </body>
 </html>

@@ -2,10 +2,9 @@
 
 Use Safari for Wi-Fi sound without app signing, or install the native iPhone/iPad development app with your own Apple Account.
 
-- [Open the BECA 1.8.0 web app in Safari](https://fattyrecordingco.github.io/BECAfirmware/)
-- [Download the Apple 1.8.0 development IPA and checksum](https://github.com/fattyrecordingco/BECAfirmware/releases/tag/phone-v1.8.0)
-- [Download the older Apple 1.7.1 folder ZIP](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.3.1/BECA-Apple-1.7.1.zip)
-- [Release notes, available Mac packages and checksums](https://github.com/fattyrecordingco/BECAfirmware/releases/tag/apps-v0.3.1)
+- [Open the BECA 1.9.0 web app in Safari](https://fattyrecordingco.github.io/BECAfirmware/)
+- [Download the Apple 1.9.0 folder ZIP](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.4.0/BECA-Apple-1.9.0.zip)
+- [Release notes, available Mac packages and checksums](https://github.com/fattyrecordingco/BECAfirmware/releases/tag/apps-v0.4.0)
 
 The native download is an **unsigned development IPA**. Follow the signing and installation steps below.
 
@@ -15,7 +14,7 @@ Open the published web app, then choose **Add to Home Screen** from Safari's Sha
 
 ## Safari: play without an Apple Account
 
-1. Power BECA from a charger or power bank. The Wi-Fi browser instrument needs firmware 1.2.1; update an older device through the [Windows app](WINDOWS.md) or another supported computer setup.
+1. Power BECA from a charger or power bank. The Wi-Fi browser instrument needs firmware 1.3.0; update an older device through the [Windows app](WINDOWS.md) or another supported computer setup.
 2. In iPhone/iPad **Settings → Wi-Fi**, join BECA's setup access point. If iOS warns that it has no internet, stay connected.
 3. In Safari enter **http://192.168.4.1/play/**, including `http://`. Use the numeric address on this access point; `.local` names may not resolve.
 4. Tap **Connect Wi-Fi**, then **Listen on this device**. Choose a preset and mode. Safari plays BECA's browser synth from actual Wi-Fi MIDI events; headphones/speakers follow your device's audio settings.
@@ -31,7 +30,7 @@ Current BECA hardware uses a CH340 USB serial adapter. iPhone/iPad browsers cann
 
 The native app requires iOS/iPadOS 15 or later. Installation needs a computer, a trusted USB connection to the iPhone/iPad, and your own signing/provisioning. Normal instrument use afterwards uses **Wi-Fi controls plus BLE MIDI**.
 
-1. Download the Apple IPA and check it against the release checksum. For the older 1.7.1 ZIP, extract the folder first.
+1. Download the Apple IPA and check it against the release checksum. For the 1.9.0 ZIP, extract the folder first.
 2. Install [xtool](https://github.com/xtool-org/xtool). On Windows, follow the repository's [Windows xtool setup](../../apps/beca-apple/WINDOWS.md) for Ubuntu/WSL and the Apple Devices connection bridge. The release's source archive includes the Windows setup scripts. Installing a prebuilt IPA does not require extracting an Apple SDK.
 3. Sign into Apple **in your own terminal**. With the repository helpers on Windows, run `.\apps\beca-apple\xtool-windows.ps1 -Step Auth`. Complete any two-factor prompt there. Keep signing credentials and profiles local.
 4. Connect the unlocked iPhone/iPad to the computer, accept **Trust This Computer**, and verify it appears in xtool's device list. The helper command is `.\apps\beca-apple\xtool-windows.ps1 -Step Devices --usb --no-wait`. If WSL cannot see it, follow the Apple Devices bridge steps in the linked Windows guide.

@@ -1,6 +1,6 @@
 {
   "name": "beca-setup",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,11 +15,11 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.11.0"
+    "@tauri-apps/api": "2.13.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.59.1",
-    "@tauri-apps/cli": "^2.11.0",
+    "@tauri-apps/cli": "2.13.1",
     "agent-browser": "^0.26.0",
     "axe-core": "^4.11.4",
     "vite": "^8.0.10"

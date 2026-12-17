@@ -9,7 +9,7 @@ import { WifiBecaSerial } from "./wifi-provider.js";
 import { Recordings } from "./recordings.js";
 import { initRecordings } from "./recordings-ui.js";
 
-const APP_VERSION = "1.8.0";
+const APP_VERSION = "1.9.0";
 // Appearance stays on this device and never changes the instrument's settings.
 let savedTheme = globalThis.__BECA_NATIVE_THEME__ === "light" ? "light" : "dark";
 try { const stored = localStorage.getItem("beca-appearance"); if (["light", "dark"].includes(stored)) savedTheme = stored; } catch {}
@@ -107,6 +107,7 @@ const PAD_MODES = {
 let padMode = "tone";
 const SENSITIVITY_CONTROL = { key: "sens", label: "Sensitivity", step: 0.01, source: "state" };
 
+import { createRack } from "./midi-rack.js";
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 const isAndroid = shouldUseWebUsb();
@@ -129,6 +130,10 @@ let wifiInfoBusy = false;
 let wifiFormDirty = false;
 let wifiSavedMessage = "";
 let verified = false;
+const midiRack = createRack($("#midiRack"), (key,value)=>{
+  if (key === "panic") phoneAudio.panic();
+  scheduleSet(key,value,null,true);
+}, $(".mode-buttons"));
 let connecting = false;
 let heartbeatTimer = null;
 let statePollTimer = null;
@@ -230,6 +235,7 @@ function logLine(message, kind = "in") {
 }
 
 function setConnectedUi(connected) {
+  midiRack.render(model.state,connected && verified && !wifiBusy && !connecting);
   renderWifiSettings();
   $("#listenButton").disabled = connecting || !capabilities().audio;
   $("#connectButton").disabled = connecting || (!connected && !transport.supported);
@@ -510,8 +516,9 @@ function receive(parsed) {
   } else if (parsed.type === "midi") {
     const bytes = [parsed.status, parsed.data1, parsed.data2];
     recordings.midi(...bytes);
+    midiRack.midi(...bytes);
     if (!model.state.io_muted) {
-      if (wifiProvider && !transport.remote) phoneAudio.midiExact(bytes);
+      if (model.state.multi || (wifiProvider && !transport.remote)) phoneAudio.midiExact(bytes);
       else phoneAudio.midi(bytes);
     }
     if (!phoneAudio.enabled && (parsed.status & 0xf0) === 0x90 && parsed.data2 > 0) updateLastNote(parsed.data1, parsed.data2);
@@ -543,6 +550,7 @@ function renderNotes() {
   if (phoneAudio.enabled && phoneAudio.lastNote != null) updateLastNote(phoneAudio.lastNote, phoneAudio.lastVelocity);
   else if (notes.length) updateLastNote(notes[notes.length - 1], model.notes.last_vel ?? model.notes.vel);
   else if (model.notes.last) updateLastNote(model.notes.last, model.notes.last_vel);
+  midiRack.notes(notes);
   const activePitchClasses = new Set(notes.map((note) => Number(note) % 12));
   $$(".midi-leaf").forEach((leaf) => leaf.classList.toggle("playing", activePitchClasses.has(Number(leaf.dataset.note))));
   $("#midiReadout").textContent = notes.length ? notes.slice(0, 4).map(noteLabel).join(" · ") : "No notes";
@@ -600,6 +608,7 @@ function displayControlValue(def, raw) {
   return `${formatValue(scaled, def.step && def.step < 0.1 ? 2 : 0)}${def.unit ?? ""}`;
 }
 function paintKnob(input) {
+  input.syncNumber?.();
   if (input.type !== "range") return;
   const fraction = (Number(input.value) - Number(input.min)) / (Number(input.max) - Number(input.min) || 1);
   input.closest(".control-card")?.style.setProperty("--knob-angle", `${-135 + fraction * 270}deg`);
@@ -645,7 +654,9 @@ function buildControl(def, source) {
   const card = document.createElement("article");
   card.className = "panel control-card";
   const valueKey = def.valueKey ?? def.key;
-  const pitched = ["scale", "root", "lo", "hi", "rest", "nr", "note_length"];
+  const pitched = ["scale", "root", "lo", "hi"];
+  if (["rest","nr"].includes(def.key)) card.dataset.modes = "0";
+  if (["bpm","clock","ts","swing","note_length"].includes(def.key)) card.dataset.modes = "0 1 2 3 4";
   if (pitched.includes(def.key)) card.dataset.modes = "0 1 2";
   if (def.key === "drumkit") card.dataset.modes = "3";
   if (def.type === "toggle") {
@@ -673,6 +684,36 @@ function buildControl(def, source) {
     const raw = def.type === "toggle" ? (input.checked ? "1" : "0") : input.value;
     scheduleSet(def.key, raw, def.transformOut, true);
   });
+  if (input.type==="range") {
+    const scale=def.scale??1;
+    const field=document.createElement("input");
+    Object.assign(field,{type:"number",className:"knob-number",inputMode:"decimal",
+      min:Number(input.min)*scale,max:Number(input.max)*scale,step:Number(input.step)*scale});
+    field.setAttribute("aria-label",def.label+" value"+(def.unit||""));
+    const sync=()=>{
+      field.disabled=input.disabled;
+      if (document.activeElement!==field) field.value=String(Number((+input.value*scale).toFixed(4)));
+    };
+    input.syncNumber=sync;
+    field.addEventListener("change",()=>{
+      if (!input.disabled && field.value!=="" && field.checkValidity()) {
+        input.value=field.valueAsNumber/scale;
+        input.dispatchEvent(new Event("input",{bubbles:true}));
+        input.dispatchEvent(new Event("change",{bubbles:true}));
+      }
+      field.value=String(Number((+input.value*scale).toFixed(4)));
+    });
+    field.addEventListener("keydown",event=>{
+      if(event.key==="Escape")field.value=String(Number((+input.value*scale).toFixed(4)));
+      if(["Escape","Enter"].includes(event.key))field.blur();
+    });
+    const exact=document.createElement("div");
+    exact.className="knob-precision";
+    exact.append(field,def.unit??"");
+    card.append(exact);
+    new MutationObserver(sync).observe(input,{attributes:true,attributeFilter:["disabled"]});
+    sync();
+  }
   attachKnob(input, card);
   return card;
 }
@@ -783,15 +824,18 @@ function renderPresetSelection() {
 }
 
 function renderModeRestrictions() {
+  midiRack.render(model.state,transport.connected && verified && !wifiBusy && !connecting);
   const mode = String(Number(model.state.mode));
   $("#arpControls").closest(".arp-panel").hidden = mode !== "1" || Boolean(wifiProvider);
   $$('[data-modes]').forEach(element => {
-    const hidden = !element.dataset.modes.split(" ").includes(mode);
+    const pitched = element.dataset.modes==="0 1 2" && element.classList.contains("control-card");
+    const layered = model.state.multi || model.state.usb_layers;
+    const hidden = !element.dataset.modes.split(" ").includes(mode) && !(pitched && layered);
     if (element.hidden !== hidden) element.hidden = hidden;
   });
   $("#arpControls").closest(".arp-panel").hidden = mode !== "1" || Boolean(wifiProvider);
-  $("#expressionPad").closest(".expression-card").hidden = mode === "3";
-  $$(".midi-leaf").forEach(button => { button.disabled = mode === "3" || (connecting || (transport.connected && !verified)); });
+  $("#expressionPad").closest(".expression-card").hidden = Number(mode) >= 3;
+  $$(".midi-leaf").forEach(button => { button.disabled = Number(mode) >= 3 || (connecting || (transport.connected && !verified)); });
   if (connecting || (transport.connected && !verified)) {
     $$('[data-key], [data-play-mode], [data-drum-part], .midi-leaf').forEach((input) => { input.disabled = true; });
     return;
@@ -857,6 +901,10 @@ function renderPlantScope() {
     return `${index ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`;
   }).join(" ");
   $("#plantTrace").setAttribute("d", path);
+  const tip = 142 - plantSamples[plantSamples.length-1].value * 134;
+  $("#plantArea").setAttribute("d",path+" L600 150 H"+(600-(now-plantSamples[0].at)/40).toFixed(1)+"Z");
+  $("#plantTip").setAttribute("cy",tip);
+  $("#plantTip").setAttribute("opacity","1");
   const values = plantSamples.map((sample) => sample.value);
   const average = values.reduce((sum, item) => sum + item, 0) / values.length;
   const latest = values[values.length - 1];
@@ -1082,10 +1130,20 @@ function initWifiSettings() {
 }
 
 function initTabs() {
+  $(".brand").addEventListener("click", event => {
+    event.preventDefault();
+    $('.tab[data-tab="controller"]').click();
+  });
+  $$(".tab").forEach(tab => {
+    tab.setAttribute("aria-controls",tab.dataset.tab);
+    tab.setAttribute("aria-pressed",String(tab.classList.contains("active")));
+  });
   $$(".tab").forEach((button) => button.addEventListener("click", () => {
     $$(".tab").forEach((tab) => { tab.classList.toggle("active", tab === button); tab.setAttribute("aria-pressed", String(tab === button)); });
     $$(".tab-page").forEach((page) => page.classList.toggle("active", page.id === button.dataset.tab));
     history.replaceState(null, "", `#${button.dataset.tab}`);
+    if (button.dataset.tab === "controller") window.scrollTo(0,0);
+    else document.getElementById(button.dataset.tab).scrollIntoView({block:"start"});
   }));
   const requested = location.hash.slice(1);
   const button = $(`.tab[data-tab="${CSS.escape(requested)}"]`);
@@ -1111,7 +1169,10 @@ function initActions() {
     catch (error) { phoneAudio.stop(); handleError(error); }
     finally { button.disabled = false; }
   });
-  $("#panicButton").addEventListener("click", () => phoneAudio.panic());
+  $("#panicButton").addEventListener("click", () => {
+    phoneAudio.panic();
+    if (verified && model.state.lanes) scheduleSet("panic",1,null,true);
+  });
   phoneAudio.addEventListener("statechange", () => {
     if (!phoneAudio.enabled && recordings.active?.start !== undefined && recordings.active.info.mode !== "midi") recordings.stop("interrupted");
     updateAudioStatus();
@@ -1265,9 +1326,14 @@ transport.addEventListener("disconnect", () => {
   interaction.clear();
   model.notes = {};
   model.plant = {};
+  delete model.state.lanes;
+  delete model.state.ccs;
+  delete model.state.multi;
   plantSamples = [];
   lastPlantSample = null;
   $("#plantTrace").setAttribute("d", "");
+  $("#plantArea").setAttribute("d", "");
+  $("#plantTip").setAttribute("opacity","0");
   for (const id of ["signalNow", "signalAverage", "signalLow", "signalHigh"]) $(`#${id}`).textContent = "—";
   $("#signalTrend").textContent = "Waiting";
   verified = false;

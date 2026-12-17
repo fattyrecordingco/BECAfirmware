@@ -7,6 +7,8 @@
 #include "../../synth_engine.cpp"
 #undef private
 #include "timing_utils.h"
+#include "midi_rack.h"
+#include "browser_ump.h"
 #include <limits>
 #include "output_modes.h"
 static_assert(outputHasSerial(OUTPUT_SERIAL) && !outputHasAux(OUTPUT_SERIAL), "Serial routing");
@@ -20,6 +22,35 @@ static void check(bool ok, const char* message) {
 }
 
 int main() {
+  beca::MidiRack rack;
+  check(rack.valid(), "rack defaults");
+  for (int count : {8,12,16}) {
+    beca::LegacyMidiRack old;
+    old.pads = count;
+    old.enabled[5] = 1;
+    old.cc[3] = 92;
+    old.channel[2] = 6;
+    old.gate[4+(count-8)/4] = 321;
+    old.velocity[1] = 126;
+    auto migrated = beca::migrateRack(old);
+    check(migrated.valid() && migrated.pads==count && migrated.enabled[4] &&
+          migrated.cc[3]==92 && migrated.channel[2]==6 && migrated.gate[4]==321 &&
+          migrated.velocity[1]==126 && beca::kSamplerChannel==5, "rack1 settings migration");
+    rack.pads = count;
+    rack.base = 112;
+    int seen = 0;
+    for (int i = -10; i <= 1010; ++i) {
+      int pad = rack.sampleNote(i/1000.f) - rack.base;
+      check(pad>=0 && pad<count, "bounded sampler pitch");
+      seen |= 1<<pad;
+    }
+    check(seen==(1<<count)-1, "all sample pads reachable");
+  }
+  check(beca::expand7(87,16)==0xaeba && beca::expand7(64,32)==0x80000000u &&
+        beca::expand7(127,32)==0xffffffffu, "UMP scaling reference values");
+  for (int i=0;i<128;++i) {
+    check((beca::expand7(i,16)>>9)==i && (beca::expand7(i,32)>>25)==i, "lossless 7-bit round trip");
+  }
   for (uint32_t base : {10u, 31u, 125u, 500u, 1000u}) {
     for (uint8_t swing = 0; swing <= 60; ++swing) {
       check(beca::swungStepMs(base, swing, true) + beca::swungStepMs(base, swing, false) == 2 * base,

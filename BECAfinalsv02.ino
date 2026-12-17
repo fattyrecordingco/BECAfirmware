@@ -17,6 +17,11 @@
  ******************************************************/
 
 #include <Arduino.h>
+#include <esp_ota_ops.h>
+#include "ch345t.h"
+#ifndef BECA_HEALTH
+#define BECA_HEALTH 1
+#endif
 #include <WiFi.h>
 #include <WebServer.h>
 #include <FastLED.h>
@@ -40,6 +45,8 @@ BLEMIDI_CREATE_INSTANCE("BECA BLE-MIDI", MIDI);
 #include "device_player.h"
 #include "synth_engine.h"
 #include "timing_utils.h"
+#include "midi_rack.h"
+#include "browser_ump.h"
 #include "output_modes.h"
 #include "wifi_midi.h"
 
@@ -243,10 +250,34 @@ static inline void serialJsonMidiEvent(uint8_t note, uint8_t vel, uint8_t ch, bo
 }
 
 static inline bool serialMidiSend3(uint8_t st, uint8_t d1, uint8_t d2, char stream = 'M') {
+#if BECA_CH345T
+  if (stream=='M') {
+    wireMidi::send(st,d1,d2);
+    if (!serialMidiAllowed()) return true;
+  }
+#endif
   if (!serialMidiAllowed()) return false;
   char line[24];
   int n = snprintf(line, sizeof(line), "@%c %02X %02X %02X\n", stream, st, d1 & 0x7F, d2 & 0x7F);
   return n > 0 && serialTryWrite(line, (size_t)n);
+}
+
+static beca::MidiRack rack;
+static beca::RackHit gRackHits[32] = {};
+static bool gMulti = false;
+static uint8_t lastCC[4] = {255,255,255,255};
+static uint32_t ccLearnUntil = 0;
+static int8_t ccLearnIndex = -1;
+static inline void resetRackCC() {
+  memset(lastCC,255,sizeof(lastCC));
+  ccLearnUntil = 0;
+  ccLearnIndex = -1;
+}
+static inline void releaseRackPedal(int i);
+static inline void cancelRack() {
+  for (int i=0; i<4; ++i) releaseRackPedal(i);
+  for (auto &hit : gRackHits) hit.ch = 0;
+  resetRackCC();
 }
 
 #ifndef BECA_USB_MIDI_LAYERS
@@ -274,9 +305,10 @@ static inline void clearSerialLayers() {
 }
 
 static inline void serviceSerialLayers() {
-  if (!gMidiLayersEnabled) return;
+  if (!gMidiLayersEnabled && !gLayerResetPending) return;
   const uint32_t now = millis();
-  if ((int32_t)(now - gMidiLayersUntilMs) >= 0) {
+  if (gMidiLayersEnabled && (int32_t)(now - gMidiLayersUntilMs) >= 0) {
+    cancelRack();
     clearSerialLayers();
     gMidiLayersEnabled = false;
     return;
@@ -334,7 +366,7 @@ static inline bool midiSendNoteOff(uint8_t note, uint8_t vel, uint8_t ch, bool c
   if (captureBrowser) browserMidiPush(status, note, vel);
   if (gOutputMode == OUTPUT_AUX) return true;
   if (midiOutIsSerial()) {
-    if (!serialMidiSend3(status, note, vel)) return false;
+    if (!serialMidiSend3(status, note, vel) && (serialHostActive() || !browserMidiActive())) return false;
   } else if (outputModeIsBle() && gMidiConnected) MIDI.sendNoteOff(note, vel, ch);
 #if BECA_WIFI_MIDI
   else if (outputModeIsWifi() && networkMidiReady()) gNetworkMidi.midi.sendNoteOff(note, vel, ch);
@@ -343,19 +375,28 @@ static inline bool midiSendNoteOff(uint8_t note, uint8_t vel, uint8_t ch, bool c
   return true;
 }
 
-static inline void midiSendControlChange(uint8_t cc, uint8_t val, uint8_t ch) {
+static inline bool midiSendControlChange(uint8_t cc, uint8_t val, uint8_t ch) {
   uint8_t status = 0xB0 | ((ch - 1) & 0x0F);
-  if (ioMuteActive()) return;
+  if (ioMuteActive()) return false;
   browserMidiPush(status, cc, val);
-  if (gOutputMode == OUTPUT_AUX) return;
-  if (midiOutIsSerial()) serialMidiSend3(status, cc, val);
+  if (gOutputMode == OUTPUT_AUX) return true;
+  if (midiOutIsSerial()) return serialMidiSend3(status, cc, val) || (!serialHostActive() && browserMidiActive());
   else if (outputModeIsBle() && gMidiConnected) MIDI.sendControlChange(cc, val, ch);
 #if BECA_WIFI_MIDI
   else if (outputModeIsWifi() && networkMidiReady()) gNetworkMidi.midi.sendControlChange(cc, val, ch);
 #endif
+  return true;
+}
+
+static inline void releaseRackPedal(int i) {
+  const uint8_t cc = rack.cc[i], ch = rack.channel[i];
+  if (lastCC[i] == 255 || lastCC[i] < 64 || (cc != 64 && cc != 66 && cc != 69)) return;
+  if (serialLayersActive()) serialMidiSend3(0xb0 | (ch-1), cc, 0, 'L');
+  else midiSendControlChange(cc,0,ch);
 }
 
 static inline void allNotesOffBothTransports() {
+  cancelRack();
   clearSerialLayers();
   for (uint8_t ch = 1; ch <= 16; ++ch) {
     browserMidiPush((uint8_t)(0xB0 | ((ch - 1) & 0x0F)), 123, 0);
@@ -368,6 +409,8 @@ static inline void allNotesOffBothTransports() {
 }
 
 static inline void allNotesOffCurrentTransport() {
+  cancelRack();
+  clearSerialLayers();
   if (gOutputMode == OUTPUT_AUX && !browserMidiActive()) return;
   for (uint8_t ch = 1; ch <= 16; ++ch) midiSendControlChange(123, 0, ch);
 }
@@ -390,7 +433,7 @@ struct PendingNoteOff {
   bool     on;
   bool     browserOffSent;
 };
-PendingNoteOff offQ[32];
+PendingNoteOff offQ[64];
 
 struct UiHeldNote {
   uint8_t  note;
@@ -578,8 +621,8 @@ static inline void stopAuxAudio() {
 static inline void applyIoMute(bool muteOn) {
   if ((bool)gIoMuted == muteOn) return;
 
-  gIoMuted = muteOn;
   allNotesOffBothTransports();
+  gIoMuted = muteOn;
   gSynth.allNotesOff();
   gSynth.allDrumsOff();
   for (auto &q : offQ) q.on = false;
@@ -602,8 +645,8 @@ static inline void applyIoMute(bool muteOn) {
 static inline void applyPlantAutoMute(bool muteOn) {
   if ((bool)gPlantAutoMuted == muteOn) return;
 
-  gPlantAutoMuted = muteOn;
   allNotesOffBothTransports();
+  gPlantAutoMuted = muteOn;
   gSynth.allNotesOff();
   gSynth.allDrumsOff();
   for (auto &q : offQ) q.on = false;
@@ -658,6 +701,7 @@ static inline bool setOutputMode(uint8_t mode, OutputChangeSource source = OUTPU
   }
 
   gOutputMode = next;
+  if (next == OUTPUT_AUX) gMulti = false;
   if (outputModeIsSerial()) gLastSerialBeaconMs = 0;
   normalizeEncoderSetting();
 
@@ -969,12 +1013,13 @@ static inline void playStartupCheckAnimation();
 static inline void logStartupCheckSummary();
 
 // -------------------- Music theory --------------------
-enum Mode { MODE_NOTE = 0, MODE_ARP = 1, MODE_CHORD = 2, MODE_DRUM = 3 };
+enum Mode { MODE_NOTE = 0, MODE_ARP = 1, MODE_CHORD = 2, MODE_DRUM = 3, MODE_SAMPLER = 4, MODE_CC = 5 };
+static constexpr int MAX_MODE = BECA_MIDI_RACK ? 5 : 3;
 Mode gMode = MODE_CHORD;
 
 static inline bool drumsAllowedForCurrentOutput() { return gOutputMode != OUTPUT_AUX; }
 static inline void enforceAuxDrumGuard() {
-  if (!drumsAllowedForCurrentOutput() && gMode == MODE_DRUM) {
+  if (!drumsAllowedForCurrentOutput() && gMode >= MODE_DRUM) {
     gMode = MODE_NOTE;
     Serial.println("@I AUX DRUM MODE BLOCKED -> NOTES");
   }
@@ -1123,15 +1168,104 @@ static inline void sendMelodic(uint8_t note, uint8_t vel = 96, uint8_t ch = 1, u
   if (until > gHoldUntilMs) gHoldUntilMs = until;
 }
 
-static inline void sendModeMelodic(Mode mode, bool layers, uint8_t note, uint8_t vel, uint16_t gateMs) {
-  if (!layers || mode == gMode) sendMelodic(note, vel, 1, gateMs);
+static inline bool rackLayers() {
+  return serialLayersActive() || (gMulti && gOutputMode != OUTPUT_AUX);
+}
+
+static inline void fireRackHit(const beca::RackHit &hit) {
+  if (ioMuteActive()) return;
 #if BECA_USB_MIDI_LAYERS
+  if (hit.serial) {
+    if (serialLayersActive()) sendSerialLayerNote(hit.note, hit.velocity, hit.ch, hit.gate);
+    return;
+  }
+#endif
+  if (!midiOutReady()) return;
+  // Retrigger the same key without leaving its previous timer armed.
+  for (auto &q : offQ) {
+    if (!q.on || q.note != hit.note || q.ch != hit.ch) continue;
+    if (!midiSendNoteOff(q.note, 0, q.ch, !q.browserOffSent)) { q.browserOffSent = true; return; }
+    q.on = false;
+  }
+  if (!queueNoteOff(hit.note, hit.ch, hit.gate)) return;
+  midiSendNoteOn(hit.note, hit.velocity, hit.ch);
+  uiQueueHeldNote(hit.note, hit.gate);
+  triggerVisual(hit.note, hit.velocity);
+  activeAdd(hit.note);
+}
+
+static inline void rackNote(uint8_t ch, uint8_t note, uint8_t vel, uint16_t gate, bool manual = false) {
+  const int i = ch - 1;
+  const bool layers = rackLayers();
+  if (ioMuteActive() || (layers && !rack.enabled[i] && !manual)) return;
+  if (rack.gate[i]) gate = rack.gate[i];
+  // Keep the delayed hit before the next tick even with global swing.
+  const uint32_t delayMs = !manual && layers && gClock == CLOCK_INTERNAL && !(T.stepInBar & 1)
+    ? T.stepMs * min((int)rack.swing[i], 95-(int)swingPct) / 100u : 0;
+  beca::RackHit hit = { millis() + delayMs, gate, ch, note,
+    (uint8_t)constrain((int)vel * rack.velocity[i] / 100, 1, 127), serialLayersActive() };
+  if (!delayMs) { fireRackHit(hit); return; }
+  for (auto &pending : gRackHits) {
+    if (!pending.ch) { pending = hit; return; }
+  }
+}
+
+static inline void serviceRackHits(uint32_t now) {
+  for (auto &hit : gRackHits) {
+    if (hit.ch && (int32_t)(now - hit.due) >= 0) {
+      fireRackHit(hit);
+      hit.ch = 0;
+    }
+  }
+}
+
+static inline void playSampler(bool layers, float energy, uint8_t vel) {
+  constexpr uint8_t ch = beca::kSamplerChannel;
+  if (layers && !rack.enabled[ch-1]) return;
+  const uint8_t note = rack.sampleNote(energy);
+  rackNote(ch, note, vel, 120);
+  if (serialLayersActive() && gMode == MODE_SAMPLER) {
+    beca::RackHit preview = {0, (uint16_t)(rack.gate[ch-1] ? rack.gate[ch-1] : 120), ch, note, vel, false};
+    fireRackHit(preview);
+  }
+}
+
+static inline void serviceRackCC(uint32_t now) {
+  static uint32_t next;
+  static int smooth = 0, previous = 0;
+  if ((int32_t)(now - next) < 0) return;
+  next = now + 50;
+  if (ccLearnUntil && (int32_t)(now-ccLearnUntil)>=0) ccLearnUntil = 0;
+  if (!BECA_MIDI_RACK || !midiOutReady() || !plantJackConnected() || gOutputMode == OUTPUT_AUX ||
+      (rackLayers() ? !rack.layerCC : gMode != MODE_CC)) {
+    for (int i=0; i<4; ++i) releaseRackPedal(i);
+    resetRackCC();
+    return;
+  }
+  const int energy = constrain((int)roundf(gScopePlant * 127), 0, 127);
+  smooth = (smooth * 3 + energy * 16) / 4;
+  const int motion = abs(energy - previous) * 4;
+  previous = energy;
+  const int values[] = {energy, 127-energy, (smooth+8)/16, min(127, motion)};
+  for (int i=0; i<4; ++i) {
+    const uint8_t value = values[rack.source[i]];
+    if (!rack.ccOn[i] || (value == lastCC[i] && ccLearnIndex!=i)) continue;
+    if (ccLearnUntil && ccLearnIndex!=i) continue;
+    if (serialLayersActive()) {
+      if (!serialMidiSend3(0xB0 | (rack.channel[i]-1), rack.cc[i], value, 'L')) continue;
+    } else if (!midiSendControlChange(rack.cc[i], value, rack.channel[i])) continue;
+    lastCC[i] = value;
+    if (ccLearnIndex==i) ccLearnIndex = -1;
+  }
+}
+
+static inline void sendModeMelodic(Mode mode, bool layers, uint8_t note, uint8_t vel, uint16_t gateMs) {
+  if (!layers || (serialLayersActive() && mode == gMode)) sendMelodic(note, vel, 1, gateMs);
   if (layers) {
     const uint8_t channel = mode == MODE_CHORD ? 2 : mode == MODE_ARP ? 3 : 1;
     if (humanize) gateMs = (uint16_t)constrain((int)gateMs + (int)random(-12, 12), 50, 600);
-    sendSerialLayerNote(note, vel, channel, gateMs);
+    rackNote(channel, note, vel, gateMs);
   }
-#endif
 }
 
 // drums also light drum-grid + extend hold window (for feel)
@@ -1144,10 +1278,8 @@ static inline void sendDrum(uint8_t note, uint8_t vel = 110, uint16_t gateMs = 6
     if (((uint8_t)drumSelMask & (1u << (uint8_t)part)) == 0) return;
   }
 
-#if BECA_USB_MIDI_LAYERS
-  if (layers) sendSerialLayerNote(note, vel, 4, gateMs);
-#endif
-  if (layers && gMode != MODE_DRUM) return;
+  if (layers) rackNote(4, note, vel, gateMs);
+  if (layers && (!serialLayersActive() || gMode != MODE_DRUM)) return;
 
   uiQueueHeldNote(note, gateMs);
   if (midiOutReady() && queueNoteOff(note, DRUM_CH, gateMs)) {
@@ -1304,7 +1436,7 @@ static inline bool runtimeStateValid(const RuntimeStateBlob& in) {
   if (in.magic != RUNTIME_STATE_MAGIC) return false;
   if (in.version != RUNTIME_STATE_VER) return false;
   if (!outputModeValid(in.outputmode)) return false;
-  if (in.mode > 3) return false;
+  if (in.mode > MAX_MODE) return false;
   if (in.clock > 1) return false;
   if (in.scale > 14) return false;
   if (in.root > 11) return false;
@@ -1328,7 +1460,7 @@ static inline bool loadRuntimeStateFromOpenPrefs(RuntimeStateBlob& out) {
 }
 
 static inline void applyRuntimeState(const RuntimeStateBlob& in, bool applyOutputMode, bool applyMute) {
-  gMode = (Mode)constrain((int)in.mode, 0, 3);
+  gMode = (Mode)constrain((int)in.mode, 0, MAX_MODE);
   gClock = in.clock == (uint8_t)CLOCK_PLANT ? CLOCK_PLANT : CLOCK_INTERNAL;
   gScale = (ScaleType)constrain((int)in.scale, 0, 14);
   rootMidi = (uint8_t)(60 + (in.root % 12));
@@ -1363,6 +1495,7 @@ static inline uint32_t runtimeStateSignature() {
   captureRuntimeState(snap);
   uint32_t h = 2166136261u;
   h = hashBytesFnv1a(h, &snap, sizeof(snap));
+  if (BECA_MIDI_RACK) h = hashBytesFnv1a(h, &rack, sizeof(rack));
   h = (h ^ (uint8_t)gEncoderSetting) * 16777619u;
   h = (h ^ (gEncoderVolumeMode ? 1u : 0u)) * 16777619u;
   return h;
@@ -1376,6 +1509,7 @@ static inline void saveRuntimeStateNow() {
     gRuntimeDirty = false;
     return;
   }
+  if (BECA_MIDI_RACK) prefs.putBytes("rack2", &rack, sizeof(rack));
   prefs.putBytes("rt_state", &snap, sizeof(snap));
   prefs.putUChar("outputmode", snap.outputmode);
   prefs.putUChar("midimode", outputHasSerial(snap.outputmode) ? 1 : 0);  // legacy compatibility
@@ -1613,7 +1747,7 @@ static inline uint8_t encoderSettingLedCount() {
         gSynth.getParams(p);
         return (uint8_t)constrain((int)roundf(((float)p.preset / (float)(beca::SynthEngine::kPresetCount - 1)) * (LED_COUNT - 1)) + 1, 1, LED_COUNT);
       }
-      return (uint8_t)constrain((int)roundf(((float)gMode / 3.0f) * (LED_COUNT - 1)) + 1, 1, LED_COUNT);
+      return (uint8_t)constrain((int)roundf(((float)gMode / MAX_MODE) * (LED_COUNT - 1)) + 1, 1, LED_COUNT);
     case ENC_SET_SCALE:
       return (uint8_t)constrain((int)roundf(((float)gScale / 14.0f) * (LED_COUNT - 1)) + 1, 1, LED_COUNT);
     case ENC_SET_ROOT:
@@ -2123,8 +2257,10 @@ static inline void stepEncoderSelection(int dir) {
         const int nextPreset = constrain((int)p.preset + dir, 0, (int)beca::SynthEngine::kPresetCount - 1);
         gSynth.loadPreset((uint8_t)nextPreset);
       } else {
-        int maxMode = drumsAllowedForCurrentOutput() ? 3 : 2;
-        gMode = (Mode)constrain((int)gMode + dir, 0, maxMode);
+        int maxMode = drumsAllowedForCurrentOutput() ? MAX_MODE : 2;
+        Mode nextMode = (Mode)constrain((int)gMode + dir, 0, maxMode);
+        if (gMode != nextMode && (gMode >= MODE_SAMPLER || nextMode >= MODE_SAMPLER)) allNotesOff();
+        gMode = nextMode;
       }
       break;
     }
@@ -2810,8 +2946,9 @@ static inline void step_fromPlantTrigger() {
   if (!gPlantArmed) return;
   activeClear();
   gPlantArmed = false;
-  const bool layers = serialLayersActive();
-  playPlantMode(gMode, layers);
+  const bool layers = rackLayers();
+  if (gMode < MODE_SAMPLER) playPlantMode(gMode, layers);
+  if (BECA_MIDI_RACK && (layers || gMode == MODE_SAMPLER)) playSampler(layers, gPlantEnergy, gPlantVel);
   if (layers) {
     for (Mode mode : {MODE_NOTE, MODE_CHORD, MODE_ARP, MODE_DRUM}) {
       if (mode != gMode) playPlantMode(mode, true);
@@ -2835,8 +2972,9 @@ static inline void transportTick() {
   if (ioMuteActive()) return;
   if (!plantJackConnected()) return;
 
-  const bool layers = serialLayersActive();
-  playInternalMode(gMode, layers);
+  const bool layers = rackLayers();
+  if (gMode < MODE_SAMPLER) playInternalMode(gMode, layers);
+  if (BECA_MIDI_RACK && (layers || gMode == MODE_SAMPLER)) playSampler(layers, gScopePlant, gFeatVel);
   if (layers) {
     for (Mode mode : {MODE_NOTE, MODE_CHORD, MODE_ARP, MODE_DRUM}) {
       if (mode != gMode) playInternalMode(mode, true);
@@ -3012,7 +3150,10 @@ static inline void handleEvents() {
   pushStateIfChanged(true);
 }
 
+static uint8_t sseCC[4];
+static bool sseLayers;
 static inline bool stateChanged() {
+  if (memcmp(sseCC,lastCC,sizeof(lastCC)) || sseLayers != serialLayersActive()) return true;
   uint8_t ble = gMidiConnected ? 1 : 0;
   uint8_t root = (uint8_t)(rootMidi % 12);
   beca::SynthParams p;
@@ -3111,8 +3252,9 @@ static inline size_t renderStateJson(char* out, size_t outLen, bool bumpVersion)
   captureState();
   if (bumpVersion) stateVersion++;
   const uint32_t ver = stateVersion;
-  char buf[1792];
-  snprintf(buf, sizeof(buf),
+  if (!outLen) return 0;
+  char *buf = out;
+  snprintf(buf, outLen,
     "{\"ver\":%u,"
     "\"ble\":%u,"
     "\"midimode\":%u,"
@@ -3213,9 +3355,22 @@ static inline size_t renderStateJson(char* out, size_t outLen, bool bumpVersion)
     LS.vel,
     LS.drumsel
   );
-  if (outLen == 0) return 0;
-  strncpy(out, buf, outLen - 1);
-  out[outLen - 1] = '\0';
+#if BECA_MIDI_RACK
+  size_t used = strlen(out);
+  if (used && used < outLen) {
+    --used;
+    used += snprintf(out+used, outLen-used,
+      ",\"step_ms\":%lu,\"pads\":%u,\"padbase\":%u,\"multi\":%u,\"usb_layers\":%u,\"layercc\":%u,\"lanes\":[",
+      (unsigned long)T.stepMs, rack.pads, rack.base, gMulti, serialLayersActive(), rack.layerCC);
+    for (int i=0; i<beca::kLaneCount && used < outLen; ++i)
+      used += snprintf(out+used, outLen-used, "%s[%u,%u,%u,%u]", i ? "," : "",
+        rack.enabled[i], rack.gate[i], rack.swing[i], rack.velocity[i]);
+    for (int i=0; i<4 && used < outLen; ++i)
+      used += snprintf(out+used, outLen-used, "%s[%u,%u,%u,%u,%u]", i ? "," : "],\"ccs\":[",
+        rack.ccOn[i], rack.channel[i], rack.cc[i], rack.source[i], lastCC[i]);
+    if (used < outLen) snprintf(out+used, outLen-used, "]}");
+  }
+#endif
   return strlen(out);
 }
 
@@ -3224,9 +3379,11 @@ static inline void pushStateIfChanged(bool force) {
   if (!sseClient.connected()) { sseConnected = false; return; }
   if (!force && !stateChanged()) return;
 
-  char buf[1500];
+  char buf[1792];
   renderStateJson(buf, sizeof(buf), true);
 
+  memcpy(sseCC,lastCC,sizeof(lastCC));
+  sseLayers = serialLayersActive();
   sseSend("state", buf);
 }
 
@@ -3322,8 +3479,9 @@ static inline void setHighOct() {
 
 static inline void setMode() {
   if (server.hasArg("i")) {
-    Mode next = (Mode)constrain(server.arg("i").toInt(), 0, 3);
-    if (!drumsAllowedForCurrentOutput() && next == MODE_DRUM) next = MODE_NOTE;
+    Mode next = (Mode)constrain(server.arg("i").toInt(), 0, MAX_MODE);
+    if (!drumsAllowedForCurrentOutput() && next >= MODE_DRUM) next = MODE_NOTE;
+    if (gMode != next && (gMode >= MODE_SAMPLER || next >= MODE_SAMPLER)) allNotesOff();
     gMode = next;
   }
   pushStateIfChanged(true);
@@ -3614,6 +3772,9 @@ static const char* MODE_NAMES_API[] = {
   "Arpeggiator",
   "Chords",
   "Drum Machine"
+#if BECA_MIDI_RACK
+  , "Sampler", "CC"
+#endif
 };
 
 static const char* SCALE_NAMES_API[] = {
@@ -3737,6 +3898,65 @@ static inline bool parseNoteLengthToken(const String& in, uint8_t& idxOut) {
   return false;
 }
 
+static inline bool setRackParam(const String &key, const String &value, String &err) {
+  const long n = value.toInt();
+  err = "Invalid MIDI setting";
+  if (n < 0 || n > 2000 || String(n) != value) return false;
+  if (key == "panic") { allNotesOff(); ccLearnIndex = -1; ccLearnUntil = millis()+1200u; return true; }
+  if (key == "multi") {
+    if (n > 1 || (n && gOutputMode == OUTPUT_AUX)) return false;
+    if (gMulti != bool(n)) { allNotesOff(); gMulti = n; }
+    return true;
+  }
+  if (key == "sendcc") {
+    if (n > 3 || !rack.ccOn[n] || !midiOutReady() || gOutputMode == OUTPUT_AUX ||
+        (rackLayers() ? !rack.layerCC : gMode != MODE_CC)) return false;
+    // Leave a short quiet window for DAW Learn. Resend the actual value.
+    ccLearnUntil = millis()+1200u;
+    ccLearnIndex = n;
+    // The learn flag permits a repeat without losing a pending pedal release.
+    return true;
+  }
+  if (key == "pad") {
+    if (gMode != MODE_SAMPLER || n >= rack.pads || !midiOutReady() || gOutputMode == OUTPUT_AUX) return false;
+    rackNote(beca::kSamplerChannel, rack.base + n, 110, 150, true);
+    return true;
+  }
+  beca::MidiRack next = rack;
+  const int i = key.charAt(key.length()-1) - '1';
+  const String field = key.substring(0,key.length()-1);
+  if (key == "pads" && (n == 8 || n == 12 || n == 16)) next.pads = n;
+  else if (key == "padbase" && n <= 112) next.base = n;
+  else if (key == "layercc" && n <= 1) next.layerCC = n;
+  else if (i >= 0 && i < beca::kLaneCount && field == "gate") next.gate[i] = n;
+  else if (n > 150 || i < 0 || i >= beca::kLaneCount) return false;
+  else if (field == "lane") next.enabled[i] = n;
+  else if (field == "delay") next.swing[i] = n;
+  else if (field == "level") next.velocity[i] = n;
+  else if (i >= 4) return false;
+  else if (field == "ccnum") next.cc[i] = n;
+  else if (field == "ccch") next.channel[i] = n;
+  else if (field == "ccsrc") next.source[i] = n;
+  else if (field == "ccon") next.ccOn[i] = n;
+  else return false;
+  if (!next.valid()) return false;
+  const bool resized = rack.pads != next.pads || rack.base != next.base;
+  if (resized || (field == "lane" && !n)) {
+    const uint8_t ch = resized ? beca::kSamplerChannel : i+1;
+    for (auto &hit : gRackHits) if (hit.ch == ch) hit.ch = 0;
+    for (auto &q : offQ) if (q.on && q.ch == ch) q.tOff = millis();
+#if BECA_USB_MIDI_LAYERS
+    for (auto &q : gLayerNotes) if (q.channel == ch) q.offAt = millis();
+#endif
+  }
+  if (i >= 0 && i < 4 && field.startsWith("cc")) {
+    releaseRackPedal(i);
+    lastCC[i] = 255;
+  }
+  rack = next;
+  return true;
+}
+
 static inline bool applyParamByKey(const String& keyIn, const String& valueIn, String& err) {
   String key = keyIn;
   String value = valueIn;
@@ -3767,8 +3987,9 @@ static inline bool applyParamByKey(const String& keyIn, const String& valueIn, S
     return true;
   }
   if (key == "mode") {
-    Mode next = (Mode)constrain(value.toInt(), 0, 3);
-    if (!drumsAllowedForCurrentOutput() && next == MODE_DRUM) next = MODE_NOTE;
+    Mode next = (Mode)constrain(value.toInt(), 0, MAX_MODE);
+    if (!drumsAllowedForCurrentOutput() && next >= MODE_DRUM) next = MODE_NOTE;
+    if (gMode != next && (gMode >= MODE_SAMPLER || next >= MODE_SAMPLER)) allNotesOff();
     gMode = next;
     return true;
   }
@@ -3948,6 +4169,7 @@ static inline bool applyParamByKey(const String& keyIn, const String& valueIn, S
   else if (key == "gain_trim") { p.gainTrim = value.toFloat(); synthTouched = true; }
   else if (key == "drumkit") { p.drumKit = (uint8_t)constrain(value.toInt(), 0, 2); synthTouched = true; }
   else {
+    if (BECA_MIDI_RACK) return setRackParam(key, value, err);
     err = "unknown key";
     return false;
   }
@@ -3958,17 +4180,19 @@ static inline bool applyParamByKey(const String& keyIn, const String& valueIn, S
 
 static inline void handleApiStateGet() {
   sendNoCacheHeaders();
-  char buf[1500];
+  char buf[1792];
   renderStateJson(buf, sizeof(buf), false);
   server.send(200, "application/json", buf);
 }
 
 static inline void sendStateJsonResponseAndPush() {
   sendNoCacheHeaders();
-  char buf[1500];
+  char buf[1792];
   renderStateJson(buf, sizeof(buf), true);
   server.send(200, "application/json", buf);
   if (sseConnected && sseClient.connected()) {
+    memcpy(sseCC,lastCC,sizeof(lastCC));
+    sseLayers = serialLayersActive();
     sseSend("state", buf);
     lastStatePushMs = millis();
   }
@@ -3989,37 +4213,78 @@ static inline String buildApiPlantJson() {
   return String(buf);
 }
 
-static inline void handleApiBrowserMidi() {
-  sendNoCacheHeaders();
-  static uint32_t windowMs = 0, requests = 0, boot = 0;
-  uint32_t now = millis();
-  if ((uint32_t)(now - windowMs) >= 1000u) { windowMs = now; requests = 0; }
-  if (!BECA_BROWSER_PLAYER) { server.send(404, "application/json", "{\"err\":\"browser player disabled\"}"); return; }
-  if (++requests > 40) {
-    server.send(429, "application/json", "{\"err\":\"poll limit\"}"); return;
+// Stream messages are four MSW-first words, shared by USB and HTTP.
+static inline String playerDiscovery(const String &packet) {
+  if (packet.length()!=32 || strspn(packet.c_str(), "0123456789abcdefABCDEF")!=32) {
+    return "";
   }
+  const uint32_t first = strtoul(packet.substring(0,8).c_str(),nullptr,16);
+  const uint32_t mask = strtoul(packet.substring(8,16).c_str(),nullptr,16);
+  const bool discover = (first >> 16) == 0xf000 && (first & 0xffff) >= 0x0101;
+  String reply = "{\"stream\":[";
+  // UMP 1.1, zero function blocks, fixed MIDI 2 protocol, no JR timestamps.
+  if (discover && (mask & 1)) reply += "\"F0010101800002000000000000000000\",";
+  if (discover && (mask & 4)) reply += "\"F0034245434100000000000000000000\",";
+  if ((discover && (mask & 16)) || (first >> 16) == 0xf005)
+    reply += "\"F0060200000000000000000000000000\",";
+  if (reply.endsWith(",")) reply.remove(reply.length()-1);
+  reply += "]}";
+  return reply;
+}
+
+static inline String playerBatch(uint32_t after, bool ump, uint32_t limit) {
+  static uint32_t boot = 0;
+  const uint32_t now = millis();
   if (!boot) boot = esp_random() | 1u;
   gBrowserMidiActiveUntilMs = now + 1500u;
-  uint32_t after = server.hasArg("after") ? (uint32_t)strtoul(server.arg("after").c_str(), nullptr, 10) : gBrowserMidiSequence;
   uint32_t latest = gBrowserMidiSequence;
   uint32_t pending = latest - after;
   bool lost = pending > BROWSER_MIDI_CAPACITY;
   if (lost) after = latest;
-  uint32_t count = min((uint32_t)64, latest - after);
+  uint32_t count = min(limit, latest - after);
+  // Bank and parameter bytes need context. Keep that batch byte-exact.
+  for (uint32_t i=1; ump && i<=count; ++i) {
+    const auto &ev = gBrowserMidi[(after+i)%BROWSER_MIDI_CAPACITY];
+    if ((ev.status & 0xf0)==0xb0 && !beca::standaloneCC(ev.data1)) ump = false;
+  }
   String json; json.reserve(3400);
   json += "{\"boot\":"; json += boot;
   json += ",\"now\":"; json += now;
   json += ",\"lost\":"; json += lost ? "true" : "false";
   json += ",\"next\":"; json += after + count;
+  if (ump) json += ",\"ump\":2";
   json += ",\"events\":[";
   for (uint32_t offset = 1; offset <= count; ++offset) {
     const BrowserMidiEvent &event = gBrowserMidi[(after + offset) % BROWSER_MIDI_CAPACITY];
     if (offset > 1) json += ',';
-    json += '['; json += event.sequence; json += ','; json += event.status;
+    json += '['; json += event.sequence; json += ',';
+    if (ump) {
+      uint32_t a,b;
+      beca::voicePacket(event.status,event.data1,event.data2,a,b);
+      json += a; json += ','; json += b; json += ','; json += event.timestamp; json += ']';
+      continue;
+    }
+    json += event.status;
     json += ','; json += event.data1; json += ','; json += event.data2; json += ','; json += event.timestamp; json += ']';
   }
   json += "]}";
-  server.send(200, "application/json", json);
+  return json;
+}
+
+static inline void handleApiBrowserMidi() {
+  sendNoCacheHeaders();
+  static uint32_t windowMs = 0, requests = 0;
+  uint32_t now = millis();
+  if ((uint32_t)(now-windowMs) >= 1000u) { windowMs = now; requests = 0; }
+  if (!BECA_BROWSER_PLAYER) { server.send(404, "application/json", "{\"err\":\"browser player disabled\"}"); return; }
+  if (++requests > 40) { server.send(429, "application/json", "{\"err\":\"poll limit\"}"); return; }
+  if (BECA_BROWSER_UMP && server.hasArg("stream")) {
+    String reply = playerDiscovery(server.arg("stream"));
+    server.send(reply.length() ? 200 : 400,"application/json",reply.length() ? reply : String("{}"));
+    return;
+  }
+  uint32_t after = server.hasArg("after") ? (uint32_t)strtoul(server.arg("after").c_str(), nullptr, 10) : gBrowserMidiSequence;
+  server.send(200, "application/json", playerBatch(after, BECA_BROWSER_UMP && server.arg("ump")=="2", 64));
 }
 
 static inline bool handleDevicePlayerAsset() {
@@ -4103,7 +4368,7 @@ static inline void handleApiDrumGet() {
 
 static inline size_t renderApiLiveJson(char* out, size_t outLen) {
   if (outLen == 0) return 0;
-  static char stateBuf[1500];
+  static char stateBuf[1792];
   static char plantBuf[224];
   static char notesBuf[360];
   static char drumBuf[128];
@@ -4175,7 +4440,7 @@ static inline size_t renderApiLiveJson(char* out, size_t outLen) {
 
 static inline void handleApiLiveGet() {
   sendNoCacheHeaders();
-  static char buf[2400];
+  static char buf[2688];
   renderApiLiveJson(buf, sizeof(buf));
   server.send(200, "application/json", buf);
 }
@@ -4588,6 +4853,7 @@ static inline String buildWifiScanJson() {
 static inline String buildApiInfoJson() {
   String json = "{";
   json += "\"http_idle_closed\":"; json += gHttpIdleClosed; json += ",";
+  if (BECA_BROWSER_PLAYER && BECA_BROWSER_UMP) json += "\"browser_ump\":2,";
   json += "\"browser_midi\":"; json += BECA_BROWSER_PLAYER ? "true," : "false,";
   json += "\"sta_mac\":\""; json += deviceMac(); json += "\",";
   json += "\"ap_mac\":\""; json += deviceMac(true); json += "\",";
@@ -5155,10 +5421,8 @@ static inline void handleReboot() {
 }
 
 static inline void serialCtrlReply(const char *tag, const String &jsonPayload) {
-  Serial.print("@R ");
-  Serial.print(tag);
-  Serial.print(" ");
-  Serial.println(jsonPayload);
+  // Keep the delimiter in the same UART write as the reply, even during Wi-Fi logging.
+  Serial.printf("@R %s %s\r\n", tag, jsonPayload.c_str());
 }
 
 static inline String wifiResultJsonRaw(bool ok, const String &msg, const String &hint) {
@@ -5178,6 +5442,34 @@ static inline void handleSerialControlLine(const char *line) {
 
   gSerialHostActiveUntilMs = millis() + 3000u;
 
+#if BECA_BROWSER_PLAYER && BECA_BROWSER_UMP
+  if (strncmp(cmd,"UMP ",4)==0) {
+    const char *arg = cmd+4;
+    String result;
+    if (strlen(arg)==32) result = playerDiscovery(String(arg));
+    else if (!strcmp(arg,"START")) result = playerBatch(gBrowserMidiSequence,true,8);
+    else if (strlen(arg)>0 && strlen(arg)<=10 && strspn(arg,"0123456789")==strlen(arg))
+      result = playerBatch(strtoul(arg,nullptr,10),true,8);
+    serialCtrlReply("UMP",result.length() ? result : String("{\"ok\":0}"));
+    return;
+  }
+#endif
+#if BECA_HEALTH
+  if (!strcmp(cmd,"HEALTH")) {
+    const auto *app = esp_ota_get_running_partition();
+    char report[512];
+    snprintf(report,sizeof(report),
+      "{\"product\":\"BECA\",\"role\":\"instrument\",\"board\":\"%s\",\"firmware\":\"1.3.0\","
+      "\"mac\":\"%s\",\"offset\":%u,\"capacity\":%u,\"flash\":%u,\"heap\":%u,"
+      "\"rack\":%d,\"ble\":%d,\"wifi\":%d,\"ms\":%u,\"boot\":[%d,%d,%d,%d,%d,%d,%d,%d]}",
+      BECA_CH345T?"ch345t":"standard",deviceMac().c_str(),app?app->address:0,app?app->size:0,
+      ESP.getFlashChipSize(),ESP.getFreeHeap(),rack.valid(),gMidiConnected,wifiReady(),millis(),
+      gStartupChecks[0],gStartupChecks[1],gStartupChecks[2],gStartupChecks[3],
+      gStartupChecks[4],gStartupChecks[5],gStartupChecks[6],gStartupChecks[7]);
+    serialCtrlReply("HEALTH",report);
+    return;
+  }
+#endif
   if (strcmp(cmd, "PING") == 0) {
 #if BECA_USB_MIDI_LAYERS
     serialCtrlReply("PING", "{\"ok\":1,\"midi_layers\":true}");
@@ -5190,6 +5482,7 @@ static inline void handleSerialControlLine(const char *line) {
 #if BECA_USB_MIDI_LAYERS
   if (strcmp(cmd, "MIDI_LAYERS 1") == 0 || strcmp(cmd, "MIDI_LAYERS 0") == 0) {
     const bool enabled = cmd[12] == '1';
+    cancelRack();
     clearSerialLayers();
     gMidiLayersEnabled = enabled;
     gMidiLayersUntilMs = millis() + 3000u;
@@ -5239,14 +5532,14 @@ static inline void handleSerialControlLine(const char *line) {
   }
 
   if (strcmp(cmd, "STATE") == 0) {
-    char buf[1500];
+    char buf[1792];
     renderStateJson(buf, sizeof(buf), false);
     serialCtrlReply("STATE", String(buf));
     return;
   }
 
   if (strcmp(cmd, "LIVE") == 0) {
-    static char buf[2400];
+    static char buf[2688];
     renderApiLiveJson(buf, sizeof(buf));
     serialCtrlReply("LIVE", String(buf));
     return;
@@ -5659,6 +5952,9 @@ void setup() {
   Serial.setTxBufferSize(512);
 #endif
   Serial.begin(SERIAL_MIDI_BAUD);
+#if BECA_CH345T
+  Serial2.begin(31250, SERIAL_8N1, 21, 22);
+#endif
   delay(240);
   Serial.println();
   Serial.println("=== BECA booting ===");
@@ -5737,6 +6033,15 @@ void setup() {
     storedEncoderSetting = (uint8_t)constrain((int)prefs.getUChar("encset", (uint8_t)gEncoderSetting), 0, (int)ENC_SET_COUNT - 1);
     storedEncoderVolumeMode = prefs.getUChar("encvol", gEncoderVolumeMode ? 1u : 0u) != 0;
 
+    beca::MidiRack savedRack;
+    beca::LegacyMidiRack legacyRack;
+    if (BECA_MIDI_RACK && prefs.getBytesLength("rack2") == sizeof(savedRack) &&
+        prefs.getBytes("rack2", &savedRack, sizeof(savedRack)) == sizeof(savedRack) && savedRack.valid()) {
+      rack = savedRack;
+    } else if (BECA_MIDI_RACK && prefs.getBytesLength("rack1") == sizeof(legacyRack) &&
+               prefs.getBytes("rack1", &legacyRack, sizeof(legacyRack)) == sizeof(legacyRack) && legacyRack.valid()) {
+      rack = beca::migrateRack(legacyRack);
+    }
     RuntimeStateBlob bootState;
     hasBootState = loadRuntimeStateFromOpenPrefs(bootState);
     if (hasBootState) {
@@ -5752,7 +6057,7 @@ void setup() {
   setStartupCheck(STARTUP_CHECK_SESSION, hasBootState ? STARTUP_CHECK_OK : STARTUP_CHECK_WARN);
 
   if (!outputModeValid(storedOutput)) {
-    storedOutput = legacyMidiMode;
+    storedOutput = BECA_CH345T ? OUTPUT_SERIAL : legacyMidiMode;
   }
   const bool bootOutputStabilized = outputHasAux(storedOutput);
   uint8_t bootOutput = (uint8_t)constrain((int)storedOutput, 0, (int)OUTPUT_MODE_MAX);
@@ -5924,7 +6229,12 @@ void loop() {
 
   if (setupPortalActive()) dns.processNextRequest();
   server.handleClient();
+#if BECA_CH345T
+  wireMidi::poll(midiOutIsSerial(),onMidiClock,onMidiStart,onMidiContinue,onMidiStop);
+#endif
   serviceSerialLayers();
+  serviceRackHits(now);
+  serviceRackCC(now);
   serviceSerialControlCommands();
   maintainWiFi(now);
   serviceMDNS(now);

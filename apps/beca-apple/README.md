@@ -1,6 +1,6 @@
 # BECA Apple app
 
-[Download the Apple 1.8.0 development IPA](https://github.com/fattyrecordingco/BECAfirmware/releases/tag/phone-v1.8.0) · [Installation and Safari option](../../docs/install/APPLE.md)
+[Download the Apple 1.9.0 development IPA](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.4.0/BECA-Apple-1.9.0.zip) · [Installation and Safari option](../../docs/install/APPLE.md)
 
 GitHub Actions built and verified the 1.8.0 native bundle for iPhone and iPad. The IPA is unsigned and requires each user's own Apple Account signing. The earlier 1.7.0 candidate was installed on an iPad and tested with Wi-Fi, knobs, appearance, Test sound and Panic.
 

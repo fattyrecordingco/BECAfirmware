@@ -136,6 +136,10 @@ function createAppEventSource(targetWindow, NativeEventSource) {
     }
 
     emitMessage(type, data) {
+      if (this.closed || !targetWindow.document || typeof targetWindow.MessageEvent !== "function") {
+        this.close();
+        return;
+      }
       const event = new targetWindow.MessageEvent(type, { data });
       this.listeners.get(type)?.forEach((handler) => handler(event));
     }
@@ -152,7 +156,7 @@ function createAppEventSource(targetWindow, NativeEventSource) {
       try {
         const status = await invoke("current_control_target");
         const networkUrl = status?.target?.network_url;
-        if (status?.transport !== "network" || !networkUrl) return;
+        if (this.closed || status?.transport !== "network" || !networkUrl) return;
 
         const streamUrl = `${String(networkUrl).replace(/\/$/, "")}/events`;
         const stream = new NativeEventSource(streamUrl);

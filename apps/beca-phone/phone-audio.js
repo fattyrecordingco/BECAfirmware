@@ -80,7 +80,7 @@ export class PhoneAudio extends EventTarget {
       this.node.connect(this.gain).connect(this.context.destination);
     }
     this.enabled = true;
-    this.node.port.postMessage({ type: "mode", mode: Number(this.performance.mode) });
+    this.node.port.postMessage({ type: "mode", mode: Number(this.performance.mode) > 3 ? 0 : Number(this.performance.mode) });
     this.setParams(params);
     this.gain.gain.setTargetAtTime(1, this.context.currentTime, 0.015);
     this.dispatchEvent(new Event("statechange"));
@@ -182,7 +182,7 @@ export class PhoneAudio extends EventTarget {
     this.activeNotes.clear();
     this.arp.reset();
     this.node?.port.postMessage({ type: "panic" });
-    this.node?.port.postMessage({ type: "mode", mode: Number(this.performance.mode) });
+    this.node?.port.postMessage({ type: "mode", mode: Number(this.performance.mode) > 3 ? 0 : Number(this.performance.mode) });
     this.lastParams = null;
     this.setParams(this.params);
     this.dispatchEvent(new Event("noteschange"));

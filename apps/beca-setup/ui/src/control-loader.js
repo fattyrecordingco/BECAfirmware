@@ -1,3 +1,4 @@
+import { createRack } from "../../../beca-phone/midi-rack.js";
 import { installControlTransport } from "./control-main.js";
 import appearanceStyles from "./appearance.css?inline";
 import { syncControlAppearance } from "./appearance.js";
@@ -48,6 +49,7 @@ function writeFrameHtml(frame, html, onOpenSetup) {
   }
 
   installControlTransport(frameWindow);
+  frameWindow.createRack = createRack;
   frameDocument.open();
   frameDocument.write(html);
   frameDocument.close();

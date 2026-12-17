@@ -417,21 +417,6 @@ button:disabled {
   gap:6px;
 }
 
-@media(min-width:700px) {
-  .play-tools {
-    grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);
-    gap:14px;
-  }
-  .sound-controls,.recording-panel {
-    grid-template-rows:64px 44px 1fr;
-  }
-  .recording-panel {
-    border-top:0;
-    border-left:1px solid var(--line-soft);
-    padding:0 0 0 14px;
-  }
-}
-
 .action-button {
   display:inline-flex;
   align-items:center;
@@ -1635,9 +1620,7 @@ footer {
 }
 
 @media(orientation:landscape) and (max-height:600px) {
-  .topbar {
-    position:relative;
-  }
+
   .live-deck-grid {
     display:grid;
     grid-template-columns:1fr 1fr;
@@ -1690,3 +1673,93 @@ footer {
 :root[data-theme="light"] .brand img {
   filter:none;
 }
+
+/* Keep the trace and control positions fixed while the signal moves. */
+.plant-scope {color:var(--accent);background:repeating-linear-gradient(90deg,transparent 0 calc(12.5% - 1px),var(--line-soft) calc(12.5% - 1px) 12.5%),var(--panel-ghost)}
+#plantTip,.midi-leaf.playing svg {filter:drop-shadow(0 0 4px var(--accent))}
+.play-deck,.live-deck {background:linear-gradient(115deg,color-mix(in srgb,var(--accent) 4%,transparent),transparent 58%),var(--panel)}
+.play-actions button,.tab,.midi-leaf,.preset-button {transition:background .14s,transform .12s,border-color .14s}
+.play-actions button:active,.tab:active,.preset-button:active {transform:translateY(2px)}
+.expression-pad {background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:16px 16px}
+#expressionPad:active .pad-point {box-shadow:0 0 0 13px var(--tone-crosshair)}
+@media(prefers-reduced-motion:reduce){.play-actions button,.tab,.midi-leaf,.preset-button{transition:none;transform:none}}
+
+/* Compact transport and section dock */
+html {scroll-padding:calc(var(--safe-top) + 70px) 0 calc(74px + env(safe-area-inset-bottom,0px))}
+.topbar {position:sticky;gap:6px;min-height:calc(var(--safe-top) + 56px)}
+.topbar .action-button {border-color:var(--active-line);color:var(--accent)}
+.brand {min-width:0}
+.brand img {max-width:100%}
+.play-tools {display:contents}
+.sound-controls {grid-template-rows:auto}
+.play-actions {grid-template-columns:1.35fr 1fr 1fr}
+.play-deck {gap:6px;margin-bottom:8px}
+.recording-panel {grid-template-columns:auto minmax(0,1fr);gap:4px 10px;padding:8px 12px;margin:8px 0;border:1px solid var(--line-soft)}
+.recording-status {grid-column:1/-1}
+.recording-status:has(#recordingStatus:empty):has(#recordingTime:empty) {display:none}
+.recording-heading {gap:4px}
+.recording-heading h2 {font-size:12px}
+.recording-controls button {padding:0 3px;font-size:12px}
+#openRecordings {padding:0;color:var(--accent)}
+#openRecordings span {display:none}
+#openRecordings svg {width:21px;height:21px}
+.play-tip {inset:0;margin:auto;padding:20px;max-width:min(360px,90vw);border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);line-height:1.55}
+.play-tip::backdrop {background:#0007}
+.play-tip p {margin:12px 0;font-size:14px}
+.play-tip button,.tip-toggle {min-height:44px;min-width:44px;border:1px solid var(--line);border-radius:6px;color:var(--accent);background:var(--panel-ghost)}
+.tip-toggle {margin-right:auto;margin-left:10px}
+.play-tip button {padding-inline:16px}
+@media(max-width:999px) {
+  .toast {bottom:calc(76px + env(safe-area-inset-bottom,0px));pointer-events:none}
+}
+@media(max-height:500px) and (min-width:560px) and (max-width:999px) {
+  .tabs .tab {flex-direction:row;gap:6px;min-height:44px}
+}
+.tabs {position:fixed;inset:auto 0 0;z-index:21;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;margin:0;padding:5px 5px calc(5px + env(safe-area-inset-bottom,0px));background:var(--bg);border:0;border-top:1px solid var(--line)}
+.tab {display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4px;font-size:11px;font-weight:600;min-width:0;padding:4px 0;min-height:52px}
+.tab svg {width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.tab:focus-visible {outline-offset:-2px}
+main {padding-bottom:calc(80px + env(safe-area-inset-bottom,0px))}
+@media(max-width:480px) {
+  .topbar :is(.connect-button,.update-button,.action-button) {padding:0 8px;font-size:11px}
+  .recording-heading h2 {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .recording-panel {padding:6px;column-gap:5px}
+  .live-deck-header {height:44px}
+  .live-deck-header .muted {width:56%}
+  .signal-stats strong {font-variant-numeric:tabular-nums}
+}
+@media(min-width:1000px) {
+  body {padding-left:88px}
+  .tabs {inset:0 auto 0 0;width:88px;grid-template-columns:1fr;align-content:start;padding:calc(12px + var(--safe-top)) 6px;gap:6px;border:0;border-right:1px solid var(--line)}
+  .tab {min-height:66px}
+  .tab.active {box-shadow:inset 3px 0 var(--accent)}
+  .topbar {padding-inline:max(16px,calc((100vw - 1208px)/2))}
+  main {display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);align-items:start;gap:12px}
+  .transport {grid-area:1/1;min-width:0}
+  .monitor {grid-area:1/2;min-width:0}
+  .tab-page {grid-column:1/-1;min-width:0}
+  .live-deck {padding:12px}
+  .live-deck-grid {display:block;height:428px}
+  .live-signal {height:210px}
+  .live-midi {border:0;border-top:1px solid var(--line-soft);padding:4px 0 0;height:204px}
+  .live-midi .midi-leaves {height:92px}
+  .live-signal .plant-scope {height:112px}
+  .status-strip {gap:8px;padding:8px}
+  .status-strip strong {font-size:11px}
+  .sound-controls {grid-template-rows:64px 44px auto}
+  .play-deck {padding:12px}
+  .mode-buttons.rk-modes {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+
+button.tip-toggle {display:inline-grid;place-items:center;min-height:44px;min-width:44px;color:var(--muted-text,var(--muted));background:transparent;border:0;padding:0}
+.tip-toggle span {display:grid;place-items:center;width:18px;height:18px;border:1.5px solid currentColor;border-radius:50%;font:700 13px/1 Georgia,serif}
+.tip-toggle:is(:focus-visible,:hover) {color:var(--accent)}
+#connectionMessage,#audioStatus {font-variant-numeric:tabular-nums;min-height:2.7em;line-height:1.35}
+.knob-card:has(.knob-precision){min-height:178px;padding:10px}
+.knob-card:has(.knob-precision) label{min-height:30px;align-items:start;line-height:1.3}
+.knob-card:has(.knob-precision) :is(.range-labels,output){display:none}
+.knob-card:has(.knob-precision) .knob-face{margin:6px auto 10px}
+.knob-card:has(.knob-precision) input.range{top:78px;transform:translate(-50%,-50%)}
+.knob-precision{display:flex;justify-content:center;align-items:center;gap:4px;font-size:11px;color:var(--muted);height:44px}
+.knob-precision .knob-number{width:82px;min-width:0;height:40px;padding:3px 4px;line-height:1.2;font-size:16px;text-align:right;font-variant-numeric:tabular-nums;color:var(--accent);border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.knob-number::-webkit-inner-spin-button{opacity:1}

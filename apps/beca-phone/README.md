@@ -34,7 +34,9 @@ On 3 October 2026, the connected CH340 BECA passed the laptop serial check: all 
 
 ## Controller and plant arpeggiator (1.5)
 
-- **Instrument buttons:** Notes, Arpeggiator, Chords and Drums. Drum kit controls, part selection and channel-10 playback are available only in Drums; melodic notes are ignored in that mode. Switching modes clears the phone's voices and effect tails. Test sound previews the selected mode.
+- The section dock stays below the instrument on phones and moves to the side on wide screens. Play returns to the top. Panic stays in the header.
+- **Sampler** sends notes on channel 5. Choose 8, 12 or 16 under **Pads**. In Multichannel, select **05 Sampler** to change the range without leaving the current mode.
+- **Instrument buttons** include Notes, Arpeggiator, Chords, Drums, Sampler and CC with the matching firmware. Drum kit controls, part selection and channel-10 playback are available only in Drums; melodic notes are ignored in that mode. Switching modes clears the phone's voices and effect tails. Test sound previews the selected mode.
 - **Sound playground:** switch the touch surface between tone/bite, delay/reverb, attack/release and oscillator mix/detune. Numeric controls use knobs: drag vertically, Shift-drag for precision, or use keyboard arrows. Selectors retain native phone/tablet menus and screen-reader support.
 - **Plant arpeggiator:** live `@M` note-ons clock the phone's arpeggiator and original note-offs release the mapped pitches. Smoothed plant energy selects a scale degree and octave; a triad or seventh is built from that degree. Signal slope selects rising/falling order, with skips at turns or steep changes. Hysteresis reduces chord chatter. Choose Plant contour, Rising or Falling, chord size, one to three octaves (bounded by low/high octave settings), and signal response. The note monitor displays the notes actually played by the phone, and the arp readout lists its chord and contour.
 

@@ -91,9 +91,9 @@ Setup contains the **MIDI Bridge** editor: up to eight saved splits, Apply, Star
 
 Troubleshooting: close separate serial monitors/CLI bridges before opening the app bridge. Wi-Fi provisioning, reboot and flashing still require stopping it. A missing MIDI destination preserves existing routes during Apply; an active send failure stops the bridge with an error. See the root README and `docs/research/live-routing-verification.md` for verification and latency limits.
 
-### Four-channel MIDI over USB
+### Multichannel MIDI over USB
 
-Connect BECA over USB and install the firmware included with this build. In **Setup → MIDI Bridge**, choose your DAW's virtual MIDI port as a destination, enable **4-channel MIDI**, and start the bridge. BECA uses the same plant and clock for four simultaneous parts.
+Connect BECA over USB and install the firmware included with this build. In **Setup → MIDI Bridge**, choose your DAW's virtual MIDI port as a destination, enable **USB multichannel MIDI**, and start the bridge. BECA uses the same plant and clock for four simultaneous parts by default.
 
 | MIDI channel | Part |
 |---|---|
@@ -102,7 +102,9 @@ Connect BECA over USB and install the firmware included with this build. In **Se
 | 3 | Arp |
 | 4 | Drums |
 
-With the switch on, all four channels go to each enabled destination. BECA uses the current key, scale, octave range, clock and drum selections. In **Serial MIDI + Aux**, the selected mode also plays through BECA's Aux path as usual. Switch **4-channel MIDI** off to return to the selected mode and your saved splits. The bridge releases its held notes when you switch, change destinations, stop, or lose USB.
+Select a part in Control or Performance to edit its gate, velocity and internal clock swing. Select **05 Sampler** and choose 8, 12 or 16 pads. All sizes send on channel 5. Enable **CC layers** to add CC A–D on channels 8, 9, 11 and 12 by default. [Sampler and CC instructions](../../docs/user/BECA_MANUAL.md#sampler-and-cc)
+
+With the switch on, all active channels go to each enabled destination. BECA uses the current key, scale, octave range, clock and drum selections. In **Serial MIDI + Aux**, the selected mode also plays through BECA's Aux path as usual. Switch **USB multichannel MIDI** off to return to the selected mode and your saved splits. The bridge releases its held notes when you switch, change destinations, stop, or lose USB.
 
 In Ableton Live, enable **Track** for the virtual MIDI input under **Settings → Link, Tempo & MIDI**. Set **MIDI From** on four MIDI tracks to the same virtual port, select input channels **1–4** individually, and set each track's monitor to **In**. Add your instruments to tracks 1–3 and a Drum Rack to track 4. Use pads for BECA's drum notes (36, 38, 42, 45, 46, 47, 49 and 51). Leave Live's output to that same virtual port disabled to prevent feedback. [Ableton MIDI settings](https://help.ableton.com/hc/en-us/articles/209774205-Live-s-MIDI-Settings)
 
@@ -148,6 +150,6 @@ If no inputs appear, reconnect the controller, install its OS driver if required
 
 ## Update notices
 
-Desktop 0.3.1 checks for a newer stable app release on launch and when returning after six hours. The notice opens the official release downloads; dismissing it does not interrupt music. Offline use is unaffected. Earlier desktop builds do not contain this checker and cannot receive an in-app notice retroactively. GitHub release subscribers receive notifications according to their GitHub settings.
+Desktop 0.3.1 checks for a newer release on startup. Choose **Download update** and run the installer once. Versions before 0.3.1 need a manual download. From 0.4.0 onward, choose **Update** after playing. BECA checks the update signature and restarts to install. Allow any system prompts. If verification fails, use **Downloads** and check the release checksum. Phone web app users can reopen online and choose **Update**. The Apple development IPA requires signing and reinstalling.
 
 Phone/PWA 1.7.1 shows **Update** when a cached update is ready. It waits until the performer chooses Update, silences local audio and disconnects before reloading. A different app window activating an update also leaves the current performance running until Update is chosen. Foreground checks are limited to once per hour. There is no push-subscription service or installed-user contact database.

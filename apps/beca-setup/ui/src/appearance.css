@@ -76,3 +76,25 @@
   .app-view-navigation button { padding: 7px 10px; font-size: 11px; }
   .app-appearance > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
 }
+
+/* View switcher stays outside the scrolling instrument. */
+@media(min-width:900px) {
+  .app-view-navigation {inset:0 auto 0 0;width:94px;transform:none;flex-direction:column;align-items:stretch;gap:6px;padding:12px 7px;border:0;border-right:1px solid var(--line-soft);overflow-y:auto;scrollbar-width:thin}
+  .app-view-navigation .view-tab {display:flex;flex-direction:column;gap:6px;min-height:66px;padding:6px 0;font:600 11px/1.2 "Segoe UI",sans-serif}
+  .app-view-navigation .view-tab .beca-icon {width:23px;height:23px}
+  .app-view-navigation .view-tab.active {color:var(--accent);background:var(--panel-muted);box-shadow:inset 3px 0 var(--accent)}
+  .app-view-navigation .view-tab:hover {color:var(--accent)}
+  .app-view-navigation .app-appearance {margin:auto 0 0;flex-direction:column;align-items:stretch;gap:6px;text-align:center;font:11px "Segoe UI",sans-serif}
+  .app-view-navigation .app-appearance select {min-height:44px;min-width:0;font:12px "Segoe UI",sans-serif}
+  .app-root .surface-screen {inset:10px 12px 10px 106px}
+  .app-root .surface-screen[data-screen-view="control"] {inset:0 0 0 94px}
+}
+@media(max-width:899px){
+  .app-view-navigation {min-height:54px;padding:3px 0}
+  .app-view-navigation .view-tab {min-height:44px}
+  .app-root .surface-screen[data-screen-view="control"] {inset:55px 0 0}
+}
+.studio-popover {margin:auto;inset:0;width:min(380px,calc(100vw - 32px));max-height:85dvh;overflow:auto;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:20px;font:14px/1.5 "Segoe UI",sans-serif;box-shadow:0 14px 80px #0005}
+.studio-popover::backdrop {background:#0007}
+.studio-popover h2 {font-size:18px;margin:0;color:var(--accent)}
+.studio-popover .performance-button {min-height:44px}

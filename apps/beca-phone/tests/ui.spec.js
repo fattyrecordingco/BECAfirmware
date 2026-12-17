@@ -32,7 +32,7 @@ export async function installMockSerial(page) {
         else push(`@R SYNTH ${JSON.stringify(synth)}`);
       }
       else if (tag === "PLANT") push(`@R PLANT ${JSON.stringify(globalThis.__MOCK_PLANT)}`);
-      else if (tag === "NOTES") push('@R NOTES {"held":1,"notes":[60],"last":60,"last_vel":88}');
+      else if (tag === "NOTES") push("@R NOTES "+JSON.stringify(globalThis.__MOCK_NOTES || {held:1,notes:[60],last:60,last_vel:88}));
       else if (tag === "SET") {
         if (globalThis.__MOCK_SET_ERROR) { push('@R SET {"ok":0,"err":"Setting unavailable"}'); return; }
         const [, , key, value] = command.split(/\s+/);
@@ -100,6 +100,8 @@ test("keeps the live deck stable across notes, modes, and sensitivity changes", 
     globalThis.__MOCK_PUSH('{"type":"midi","on":1,"note":64,"vel":91}');
     globalThis.__MOCK_PUSH('{"type":"midi","on":1,"note":67,"vel":93}');
     globalThis.__MOCK_PUSH('{"type":"midi","on":1,"note":71,"vel":95}');
+    // Polling snapshots must reflect the same held chord as the MIDI stream.
+    globalThis.__MOCK_NOTES = {held:4,notes:[60,64,67,71],last:71,last_vel:95};
   });
   await expect(page.locator("#midiReadout")).toContainText("B4");
   const afterNotes = await Promise.all([deck.boundingBox(), tabs.boundingBox()]);
@@ -177,6 +179,10 @@ test("playground switches parameter pairs and knobs support keyboard adjustment"
   await expect.poll(()=>page.evaluate(()=>globalThis.__MOCK_WRITES.some((line)=>line.startsWith("@C SET reverb ")))).toBe(true);
   await expect(page.locator("#expressionValues")).toContainText("Delay");
   const knob = page.locator("#control-attack");
+  const precision=page.getByRole("spinbutton",{name:"Attack value s"});
+  await precision.fill("0.12");
+  await precision.press("Enter");
+  await expect(knob).toHaveValue("0.12");
   const before = Number(await knob.inputValue());
   await knob.focus(); await knob.press("ArrowUp");
   expect(Number(await knob.inputValue())).toBeGreaterThan(before);
@@ -703,4 +709,57 @@ test("updates announced by another app window wait for Update instead of reloadi
   expect(await page.evaluate(() => sessionStorage.getItem("update-test-loads"))).toBe(before);
   await page.locator("#updateButton").click();
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem("update-test-loads"))).toBe(String(Number(before) + 1));
+});
+
+test("MIDI rack preserves pad range, CC and channel edits",async({page},info)=>{
+  await page.evaluate(()=>Object.assign(window.__MOCK_STATE,{
+      pads:8,padbase:36,multi:0,layercc:0,usb_layers:0,
+      lanes:Array.from({length:5},(_,i)=>[Number(i<4),0,0,100]),
+      ccs:[8,9,11,12].map((c,i)=>[1,c,[1,11,74,71][i],i,[50,77,32,89][i]])
+    }));
+  await page.locator("#connectButton").click();
+  const size=()=>page.locator("#midiRack").evaluate(el=>[el.offsetHeight,el.nextElementSibling.offsetTop]);
+  await expect(page.locator('[data-slide="hi"]')).toBeVisible();
+  const stable=await size();
+  await page.locator("#midiRack").screenshot({path:info.outputPath("pitch.png")});
+  for (const [mode, route] of [[1,"Ch 1 · Arp"],[2,"Ch 1 · Chords"],[3,"Ch 10 · Percussion"]]) {
+    await page.locator('[data-play-mode="'+mode+'"]').click();
+    await expect(page.locator("#midiRack [data-route]")).toHaveText(route);
+  }
+  await page.getByRole("button",{name:"Synth",exact:true}).click();
+  await page.getByRole("button",{name:"Synth help"}).click();
+  await expect(page.locator("#synthTip")).toBeVisible();
+  await page.locator("#synthTip button").click();
+  await page.getByRole("button",{name:"Controller",exact:true}).click();
+  await expect(page.locator("#panicButton")).toBeInViewport();
+  await page.locator('[data-play-mode="4"]').click();
+  for (const n of [16,8,12]){
+    await page.locator('[data-rk="pads"]').selectOption(String(n));
+    await expect(page.locator("[data-pad]:visible")).toHaveCount(n);
+    expect(await size()).toEqual(stable);
+    await expect(page.locator("#midiRack [data-route]")).toHaveText("Ch 5 · Sampler");
+  }
+  await page.locator('[data-pad="11"]').click();
+  await expect.poll(()=>page.evaluate(()=>window.__MOCK_WRITES)).toContain("@C SET pad 11");
+  await expect(page.locator("#toast.show")).toHaveCount(0);
+  await page.locator("#midiRack").screenshot({path:info.outputPath("sampler.png")});
+  await page.locator('[data-play-mode="5"]').click();
+  await page.locator('[data-rk="multi"]').click();
+  await page.locator('[data-rk="layercc"]').click();
+  await expect(page.locator("[data-part]")).toHaveCount(5);
+  await page.locator('[data-part="4"]').click();
+  await page.locator('[data-rk="pads"]').selectOption("16");
+  await expect(page.locator("[data-range]")).toHaveText("36–51");
+  await expect(page.locator("[data-pad]:visible")).toHaveCount(0);
+  await expect(page.locator('[data-play-mode="5"]')).toHaveAttribute("aria-pressed","true");
+  await page.locator('[data-part="3"]').click();
+  await page.locator('[data-rk="delay"]').fill("21");
+  await page.locator('[data-rk="ccnum2"]').fill("26");
+  await page.locator('[data-rk="ccnum2"]').press("Enter");
+  await page.locator('[data-rk="ccsrc4"]').selectOption("1");
+  await expect.poll(()=>page.evaluate(()=>window.__MOCK_WRITES)).toEqual(expect.arrayContaining(["@C SET delay4 21","@C SET ccnum2 26","@C SET ccsrc4 1"]));
+  await page.locator("#midiRack").screenshot({path:info.outputPath("cc.png")});
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await page.screenshot({path:info.outputPath("deck.png")});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThan(2);
 });

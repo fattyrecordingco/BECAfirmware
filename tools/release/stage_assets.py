@@ -22,7 +22,7 @@ APPLE_HELPERS = (
 UNSAFE_PARTS = {".git", ".beca-cache", ".cache", "node_modules", "__pycache__", "_codesignature"}
 UNSAFE_SUFFIXES = {".p12", ".pfx", ".pem", ".key", ".mobileprovision", ".provisionprofile"}
 PHONE_REQUIRED = {
-    "index.html", "app.css", "app.js", "protocol.js", "webusb-serial.js", "tablet-link.js",
+    "index.html", "app.css", "app.js", "midi-rack.js", "recordings.js", "recordings-ui.js", "recording-formats.js", "protocol.js", "webusb-serial.js", "tablet-link.js",
     "phone-audio.js", "wifi-provider.js", "audio-engine.js", "audio-worklet.js", "beca-synth.wasm",
     "manifest.webmanifest", "service-worker.js", "plant-arp.js", "compatibility.js", "apple-native.js",
 }
@@ -270,10 +270,10 @@ The native app uses Wi-Fi controls and Bluetooth MIDI; CH340 wired USB serial on
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
-    parser.add_argument("--desktop-version", default="0.3.1")
-    parser.add_argument("--phone-version", default="1.7.1")
-    parser.add_argument("--firmware-version", default="1.2.1")
-    parser.add_argument("--tag", default="apps-v0.3.1")
+    parser.add_argument("--desktop-version", default="0.4.0")
+    parser.add_argument("--phone-version", default="1.9.0")
+    parser.add_argument("--firmware-version", default="1.3.0")
+    parser.add_argument("--tag", default="apps-v0.4.0")
     for name in ("installers", "firmware", "phone-dist", "apple-source", "ipa", "docs", "output"):
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--phone-url", help="Optional published HTTPS PWA address")

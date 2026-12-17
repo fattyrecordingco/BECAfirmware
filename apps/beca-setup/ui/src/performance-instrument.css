@@ -1,28 +1,14 @@
 .performance-instrument { --ink: var(--text); --line: var(--border); --quiet: var(--muted-text); }
-.instrument-topline { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 14px 0; }
 .instrument-eyebrow { font-size: 10px; letter-spacing: .06em; text-transform: uppercase; line-height: 1.6; }
 .performance-instrument kbd { font: inherit; font-size: 10px; opacity: .8; border: 1px solid currentColor; border-radius: 3px; padding: 1px 4px; margin-left: 6px; }
-.instrument-mute { min-width: 178px; border-color: var(--muted-text); }
+.instrument-mute { min-width: 0; border-color: var(--muted-text); }
 .instrument-mute[aria-pressed="true"] { background: var(--text); border-color: var(--text); }
-.instrument-deck { display: grid; grid-template-columns: .9fr 1.45fr .95fr; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.instrument-deck { display: grid; grid-template-columns: minmax(0,2fr) minmax(205px,1fr); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
 .instrument-deck > section { min-width: 0; padding: 18px; }
 .instrument-deck > section + section { border-left: 1px solid var(--line); }
 .instrument-section-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 28px; font-size: 9px; line-height: 1.5; text-transform: uppercase; }
 .instrument-connection { color: var(--accent); font-size: 9px; }
 .instrument-connection::before { content: ""; display: inline-block; width: 5px; height: 5px; margin-right: 5px; border-radius: 50%; background: currentColor; }
-.instrument-signal { background: var(--panel); }
-.instrument-orbit { max-width: 230px; position: relative; margin: 0 auto; aspect-ratio: 1; }
-.instrument-orbit svg { width: 100%; display: block; color: var(--line-soft); }
-.instrument-orbit [data-signal-leaf] { fill: var(--line-soft); transition: fill 180ms ease; }
-.instrument-orbit [data-signal-leaf].is-lit { fill: var(--accent); }
-.instrument-energy { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
-.instrument-energy strong { font-family: var(--display); font-size: clamp(28px, 3.3vw, 44px); letter-spacing: -2px; font-variant-numeric: tabular-nums; }
-.instrument-energy > span { font-size: 9px; margin-top: 4px; }
-.instrument-notes { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; min-height: 25px; font-size: 10px; }
-.note-chip { padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; color: var(--accent); background: var(--bg); }
-.instrument-scope { display: block; width: 100%; height: 48px; margin-top: 10px; fill: none; }
-.scope-grid { stroke: var(--line-soft); stroke-width: 1; }
-.scope-trace { stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .instrument-caption { font-size: 9px; line-height: 1.65; color: var(--quiet); margin: 7px 0 0; }
 .instrument-section-heading select { min-width: 0; max-width: 146px; padding: 5px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; color: var(--ink); font: inherit; font-size: 10px; text-transform: none; }
 .expression-pad { --pad-x: 50%; --pad-y: 50%; height: 230px; position: relative; margin-top: 16px; border: 1px solid var(--accent); border-radius: 8px; background: var(--bg); touch-action: none; cursor: crosshair; overflow: hidden; }
@@ -42,12 +28,10 @@
 .expression-values { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 8px; min-height: 24px; }
 .expression-values output { font-size: 9px; line-height: 1.5; font-variant-numeric: tabular-nums; }
 .instrument-text-button { background: transparent; color: var(--text); padding: 4px 0; font: inherit; font-size: 10px; white-space: nowrap; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.instrument-explore { background: var(--panel); }
+.instrument-explore {background:var(--panel)}
 .instrument-mark { font-size: 24px; color: var(--accent); line-height: 1; }
-.instrument-explore h2 { font-family: var(--display); font-size: clamp(26px, 2.7vw, 38px); line-height: 1.03; letter-spacing: -1px; margin: 20px 0 12px; }
-.instrument-explore > p:not(.instrument-caption) { color: var(--muted-text); line-height: 1.6; font-size: 11px; }
 .mutation-amount { display: flex; justify-content: space-between; font-size: 10px; margin: 20px 0 4px; }
-.instrument-explore input[type="range"] { width: 100%; margin: 0; min-height: 24px; accent-color: var(--accent); cursor: pointer; }
+.instrument-explore input[type="range"] { width: 100%; margin: 0; min-height: 44px; accent-color: var(--accent); cursor: pointer; }
 .mutation-endpoints { display: flex; justify-content: space-between; color: var(--muted-text); font-size: 8px; }
 .instrument-mutate { width: 100%; background: var(--accent); border-color: var(--accent); color: var(--on-accent); margin-top: 16px; font-weight: 700; min-height: 42px; }
 .instrument-mutate:hover:enabled { background: var(--accent); color: var(--on-accent); }
@@ -63,7 +47,6 @@
 .instrument-preset[aria-pressed="true"] > span:first-child { color: var(--on-accent); }
 .instrument-preset:hover:enabled { border-color: var(--accent); }
 .instrument-variations { display: grid; grid-template-columns: 1fr repeat(4, 1fr); gap: 10px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); align-items: center; }
-.instrument-variations > div:first-child p { font-size: 10px; line-height: 1.5; color: var(--muted-text); margin: 6px 0 0; }
 .instrument-slot { min-width: 0; }
 .variation-recall { display: grid; grid-template-columns: auto 1fr auto; gap: 5px; align-items: center; width: 100%; min-height: 50px; border: 1px solid var(--border); padding: 8px; border-radius: 6px; text-align: left; background: var(--bg); color: var(--text); cursor: pointer; }
 .variation-recall b { font-family: var(--display); font-size: 21px; }
@@ -73,10 +56,8 @@
 .variation-save:hover:enabled { text-decoration: underline; text-underline-offset: 3px; }
 .instrument-feedback { min-height: 30px; padding: 8px 0; font-size: 10px; line-height: 1.5; color: var(--muted-text); border-bottom: 1px solid var(--border); }
 .instrument-offline .instrument-connection { color: var(--muted-text); }
-.instrument-offline .instrument-orbit, .instrument-offline .instrument-scope, .instrument-offline .instrument-notes { opacity: .5; }
 @media (min-width: 1250px) {
   .expression-pad { height: 270px; }
-  .instrument-orbit { max-width: 250px; }
   .instrument-deck > section { padding: 24px; }
 }
 @media (max-width: 850px) {
@@ -84,31 +65,18 @@
   .instrument-explore { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 24px; border-top: 1px solid var(--line); }
   .instrument-deck > .instrument-explore { border-left: 0; }
   .instrument-explore .instrument-section-heading { grid-column: 1 / -1; }
-  .instrument-explore h2 { grid-row: 2 / 5; margin: 10px 0; }
-  .instrument-explore > p:not(.instrument-caption) { display: none; }
   .mutation-amount { margin-top: 12px; }
   .instrument-mutate { margin-top: 8px; }
-  .instrument-explore > .instrument-caption { grid-column: 1; grid-row: 5 / 7; align-self: center; }
   .instrument-mutate { grid-column: 2; }
   .instrument-variations { grid-template-columns: repeat(4, 1fr); }
   .instrument-variations > div:first-child { grid-column: 1 / -1; }
-  .instrument-variations > div:first-child p { display: inline; margin-left: 10px; }
   .variation-recall kbd { display: none; }
 }
 @media (max-width: 580px) {
-  .instrument-topline { align-items: start; }
-  .instrument-topline > .instrument-eyebrow { max-width: 160px; font-size: 9px; }
   .instrument-mute { min-width: 0; font-size: 10px; }
-  .instrument-mute kbd { display: none; }
   .instrument-deck { grid-template-columns: 1fr; }
   .instrument-deck > section { padding: 14px; }
   .instrument-deck > section + section { border-left: 0; border-top: 1px solid var(--line); }
-  .instrument-signal { display: grid; grid-template-columns: 130px 1fr; gap: 0 12px; align-items: center; }
-  .instrument-signal .instrument-section-heading { grid-column: 1 / -1; }
-  .instrument-orbit { width: 130px; grid-row: 2 / 5; }
-  .instrument-signal .instrument-notes { justify-content: start; align-self: end; }
-  .instrument-signal .instrument-scope { grid-column: 2; }
-  .instrument-signal .instrument-caption { grid-column: 2; margin: 0; align-self: start; font-size: 8px; }
   .expression-pad { height: 220px; margin-top: 10px; }
   .instrument-variations { grid-template-columns: repeat(2, 1fr); padding: 12px; }
   .instrument-preset { padding: 9px; }
@@ -120,25 +88,16 @@
 }
 
 .performance-instrument { --ink: var(--text); --line: var(--line-soft); --quiet: var(--muted-text); display: flex; flex-direction: column; }
-.instrument-topline { display: none; }
-.instrument-library { order: -1; padding: 16px 0; }
+.instrument-library {padding: 10px 0;gap:8px}
 .instrument-library-title > span:last-child { color: var(--quiet); }
 .instrument-library-title > strong { font-size: 19px; }
 .instrument-preset { background: var(--panel); color: var(--ink); border-color: var(--line); border-radius: 4px; padding: 8px; }
 .instrument-preset > span:first-child { color: var(--quiet); }
 .instrument-preset[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .instrument-preset[aria-pressed="true"] > span:first-child { color: var(--on-accent); }
-.instrument-deck { grid-template-columns: .85fr 1.5fr .8fr; border-radius: 6px; }
+.instrument-deck { grid-template-columns: minmax(0,2fr) minmax(205px,1fr); border-radius: 6px; }
 .instrument-deck > section { padding: 16px; }
-.instrument-signal, .instrument-explore { background: var(--panel); }
 .instrument-connection, .instrument-mark { color: var(--accent); }
-.instrument-orbit { max-width: 180px; }
-.instrument-orbit [data-signal-leaf] { fill: var(--line-soft); }
-.instrument-orbit [data-signal-leaf].is-lit { fill: var(--accent); }
-.instrument-energy strong { color: var(--accent); font-size: 34px; }
-.note-chip { color: var(--accent); background: var(--bg); border-color: var(--border); }
-.scope-grid { stroke: var(--line-soft); }
-.scope-trace { stroke: var(--accent); }
 .instrument-section-heading { color: var(--text); font-size: 10px; }
 .instrument-section-heading select { background: var(--bg); color: var(--ink); min-height: 32px; }
 .expression-pad { height: 215px; border-color: var(--accent); background: var(--bg); border-radius: 4px; margin-top: 12px; }
@@ -151,26 +110,44 @@
 .expression-pad:focus-visible { outline-color: var(--accent); }
 .expression-values output { color: var(--accent); }
 .instrument-text-button, .variation-save { color: var(--text); }
-.instrument-explore h2 { font-family: var(--body, sans-serif); font-size: 23px; letter-spacing: -.3px; margin: 18px 0 8px; }
-.instrument-explore > p:not(.instrument-caption), .mutation-endpoints { color: var(--quiet); }
 .instrument-mutate { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .instrument-mutate:hover:enabled { background: var(--accent); color: var(--on-accent); }
 .instrument-variations { margin-top: 14px; background: var(--panel); border-color: var(--line); border-radius: 6px; }
-.instrument-variations > div:first-child p { color: var(--quiet); }
 .variation-recall { background: var(--bg); color: var(--ink); border-color: var(--line); border-radius: 4px; }
 .variation-recall.has-sound { border-color: var(--accent); background: var(--panel-muted); }
 .instrument-feedback { color: var(--quiet); border-color: var(--line); min-height: 18px; }
 .instrument-feedback:empty { display: none; }
 @media (max-width: 850px) { .instrument-deck { grid-template-columns: .85fr 1.3fr; } .instrument-explore { grid-template-columns: 1fr 1fr; } }
-@media (max-width: 580px) { .instrument-deck { grid-template-columns: 1fr; } .instrument-orbit { width: 130px; } .instrument-deck > section { padding: 14px; } }
 .performance-controls-focus :is(.instrument-expression, .instrument-explore, .instrument-library, .instrument-variations, .instrument-feedback) { display: none; }
-.performance-controls-focus .instrument-deck { grid-template-columns: 1fr; margin-top: 14px; }
-.performance-controls-focus .instrument-signal { display: grid; grid-template-columns: 130px 1fr; gap: 0 16px; align-items: center; }
-.performance-controls-focus .instrument-signal .instrument-section-heading { grid-column: 1 / -1; }
-.performance-controls-focus .instrument-orbit { width: 130px; grid-row: 2 / 5; }
-.performance-controls-focus .instrument-notes { justify-content: start; }
-.performance-controls-focus .instrument-scope, .performance-controls-focus .instrument-caption { grid-column: 2; }
+.performance-controls-focus .instrument-deck { display:none }
 @media (max-width: 580px) {
   .instrument-preset-bank { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, minmax(36px, auto)); grid-auto-columns: max-content; min-width: 0; overflow-x: auto; padding-bottom: 5px; }
   .instrument-preset { white-space: nowrap; }
+}
+
+.performance-screen [data-rack-modes]{margin-top:12px}
+.performance-screen [data-rack-modes][hidden]{display:none}
+.instrument-expression .expression-pad{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='8' cy='8' r='1' fill='%23809189' opacity='.38'/%3E%3C/svg%3E")}
+.instrument-expression .expression-pad:active .expression-point{box-shadow:0 0 0 15px color-mix(in srgb,var(--accent) 22%,transparent)}
+
+.instrument-deck {margin-top:10px}
+.instrument-deck > section {padding:12px}
+.instrument-expression .expression-pad {height:clamp(128px,18vh,210px);margin-top:6px}
+.instrument-expression .expression-values {margin-top:2px;min-height:44px}
+.instrument-expression .expression-values output {font-size:11px}
+.instrument-explore .instrument-caption:empty {display:none}
+.instrument-preset-bank {display:flex;flex-flow:row nowrap;overflow:auto;scrollbar-width:thin;padding:3px}
+.instrument-preset-bank .instrument-preset {flex:none;min-height:44px}
+.instrument-preset-bank .instrument-preset[aria-pressed=true] {border-left:3px solid var(--text)}
+.instrument-variations {padding:10px;margin-top:0}
+.instrument-slot .variation-save {font-size:11px;min-height:40px;padding-top:2px;width:100%}
+.instrument-connection {font-size:11px}
+@media(max-width:850px) {
+  .instrument-deck {grid-template-columns:1fr}
+  .instrument-explore {display:grid;grid-template-columns:1fr minmax(105px,.7fr);gap:4px 12px}
+  .instrument-explore .instrument-section-heading {display:none}
+  .instrument-explore .mutation-amount {margin:0;grid-area:1/1}
+  .instrument-explore input {grid-area:2/1}
+  .instrument-explore .mutation-endpoints {display:none}
+  .instrument-explore .instrument-mutate {grid-area:1/2/3/3;margin:0;align-self:center}
 }

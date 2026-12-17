@@ -2,23 +2,51 @@
 
 BECA is a plant-driven music instrument built around an ESP32 device and a desktop control app.
 
-**Phone web app 1.8.0** adds audio and MIDI recording. Open the published app on Android, iPhone or iPad. If you already have it on your Home Screen, reopen it online and tap **Update** when prompted. [Open BECA on your phone](https://fattyrecordingco.github.io/BECAfirmware/)
+**Phone web app 1.9.0** includes the MIDI rack, octave controls and recording. Open the published app on Android, iPhone or iPad. If you already have it on your Home Screen, reopen it online and tap **Update** when prompted. [Open BECA on your phone](https://fattyrecordingco.github.io/BECAfirmware/)
 
-## Download BECA 0.3.1
+## Instrument workspace
 
-[Release apps-v0.3.1](https://github.com/fattyrecordingco/BECAfirmware/releases/tag/apps-v0.3.1) contains desktop app **0.3.1**, firmware **1.2.1**, and phone/Apple app **1.7.1**. Choose the package for your device. Windows, Android/web and Apple folders are separate downloads.
+Choose Setup, Control or Performance in the desktop side rail. The rail moves above the instrument in narrow windows. Setup help opens beside its task. In Performance, zoom the plant graph to 6, 12 or 24 seconds and choose which sound modules to keep visible. Use **All** to restore the complete set. Layout choices stay on this computer.
+
+The phone and tablet player keeps Panic in the top bar. Tap **Play** to return to the instrument. Use the bottom dock for Synth, Perform, Settings and Console. Wide screens move the dock to the left. The updated player is bundled in the matching firmware and Apple web resources.
+
+## Instrument controls and Diagnostics
+
+On the matching build, the fixed MIDI rack contains Low and High octave sliders, C1–C8 feedback, drum parts, sampler pads or controllers. In Multichannel select a melodic part, then Pitch. Adjust a slider to preview its value, release to apply, or use the compact number field. Use the arrow button or scroll inside the rack for additional controls. The desktop sidebar includes **Diagnostics**. Read the [diagnostic guide](docs/DIAGNOSTICS.md) before testing a board. The standard USB test temporarily installs a diagnostic program and restores the included firmware. The separate CH345T profile exchanges MIDI only.
+
+## Instrument design
+
+Open the [visual guide](docs/design/BECA.pptx) in a browser or start with the [contributor handoff](docs/design/HANDOFF.md). The multi-device board and custom decks are proposals.
+
+## Sampler, CC and multichannel MIDI
+
+The device keeps the last selected pad count and its length, swing and velocity. Any previously enabled sampler part enables channel 5. The old settings remain in `rack1` for rollback. New edits save to `rack2`.
+
+Use the matching desktop app, phone player or device page with firmware 1.3.0. The [manual](docs/user/BECA_MANUAL.md#sampler-and-cc) covers pad ranges, MIDI Learn and DAW setup.
+
+- **Sampler** plays MIDI notes for an external sampler. Use **Pads** to choose 8, 12 or 16 on channel 5. If you previously used 6 or 7 for samples, move the receiving track to 5. First note defaults to 36. Each pad displays its actual MIDI note.
+- **CC** sends four independent controls on channels 8, 9, 11 and 12 by default. Choose a channel, CC number and plant source for each. Press Send while the receiving instrument learns a control.
+- **Multichannel** starts with Notes on 1, Chords on 2, Arp on 3 and Drums on 4. Select **05 Sampler** to adjust the pad range from any mode. Add CC layers as needed. Edit length, internal clock swing and velocity per note channel. Single-mode melodic output stays on 1 and percussion on 10.
+- **Performance and Control** share the six-mode strip, pad feedback, live CC meters and a timing preview. The phone player uses the same controls. Choose a MIDI-capable output to see them. Reconnect and reload the device player if the new modes are missing.
+
+See the [MIDI compatibility and verification notes](docs/MIDI_COMPATIBILITY.md) for MIDI 2.0 packet support, transport limits, channel naming, compile switches and tests.
+
+## Download BECA 0.4.0
+
+[Release apps-v0.4.0](https://github.com/fattyrecordingco/BECAfirmware/releases/tag/apps-v0.4.0) contains desktop app **0.4.0**, firmware **1.3.0**, and phone/Apple app **1.9.0**. Choose the package for your device. Windows, Android/web and Apple folders are separate downloads.
 
 | Device | Download | Install steps |
 | --- | --- | --- |
-| Windows x64 | [Complete Windows folder ZIP](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.3.1/BECA-Windows-0.3.1.zip) · [EXE installer](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.3.1/BECA_0.3.1_x64-setup.exe) · [MSI](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.3.1/BECA_0.3.1_x64_en-US.msi) | [Windows](docs/install/WINDOWS.md) |
-| Android / web | [Open the Chrome web app](https://fattyrecordingco.github.io/BECAfirmware/) · [1.7.1 web folder ZIP](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.3.1/BECA-Android-Web-1.7.1.zip) | [Android / web](docs/install/ANDROID.md) |
-| iPhone / iPad | [Open the Safari web app](https://fattyrecordingco.github.io/BECAfirmware/) · [1.8.0 Apple development download](https://github.com/fattyrecordingco/BECAfirmware/releases/tag/phone-v1.8.0) | [Apple](docs/install/APPLE.md) |
-| macOS M-series desktop | [Apple Silicon DMG](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.3.1/BECA_0.3.1_aarch64.dmg) | [Mac desktop](docs/install/APPLE.md#macos-desktop) |
-| macOS Intel desktop | [Intel DMG](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.3.1/BECA_0.3.1_x64.dmg) | [Mac desktop](docs/install/APPLE.md#macos-desktop) |
+| Windows x64 | [Complete Windows folder ZIP](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.4.0/BECA-Windows-0.4.0.zip) · [EXE installer](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.4.0/BECA_0.4.0_x64-setup.exe) · [MSI](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.4.0/BECA_0.4.0_x64_en-US.msi) | [Windows](docs/install/WINDOWS.md) |
+| Android / web | [Open the Chrome web app](https://fattyrecordingco.github.io/BECAfirmware/) · [1.9.0 web folder ZIP](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.4.0/BECA-Android-Web-1.9.0.zip) | [Android / web](docs/install/ANDROID.md) |
+| iPhone / iPad | [Open the Safari web app](https://fattyrecordingco.github.io/BECAfirmware/) · [1.9.0 Apple development download](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.4.0/BECA-Apple-1.9.0.zip) | [Apple](docs/install/APPLE.md) |
+| macOS M-series desktop | [Apple Silicon DMG](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.4.0/BECA_0.4.0_aarch64.dmg) | [Mac desktop](docs/install/APPLE.md#macos-desktop) |
+| macOS Intel desktop | [Intel DMG](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.4.0/BECA_0.4.0_x64.dmg) | [Mac desktop](docs/install/APPLE.md#macos-desktop) |
+| Linux x64 | [AppImage](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.4.0/BECA_0.4.0_amd64.AppImage) · [Debian](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.4.0/BECA_0.4.0_amd64.deb) | [Manual](docs/user/BECA_MANUAL.md) |
 
-The Windows/desktop installers include firmware **1.2.1**. Connect BECA by USB, open **Setup**, select **Included 1.2.1 · works offline**, and press **install firmware**. A source checkout and Arduino IDE are unnecessary for this installation. See the [first-launch guide](docs/user/READ_BEFORE_FIRST_LAUNCH.md).
+The Windows/desktop installers include firmware **1.3.0**. Connect BECA by USB, open **Setup**, select **Included 1.3.0 · works offline**, and press **install firmware**. A source checkout and Arduino IDE are unnecessary for this installation. See the [first-launch guide](docs/user/READ_BEFORE_FIRST_LAUNCH.md).
 
-Separate assets: [firmware 1.2.1 merged image](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.3.1/beca-1.2.1-merged.bin) · [firmware manifest](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.3.1/firmware-manifest.json) · [SHA256 checksums](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.3.1/SHA256SUMS) · [release notes](docs/releases/apps-v0.3.1.md).
+Separate assets: [firmware 1.3.0 merged image](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.4.0/beca-1.3.0-merged.bin) · [firmware manifest](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.4.0/firmware-manifest.json) · [SHA256 checksums](https://github.com/fattyrecordingco/BECAfirmware/releases/download/apps-v0.4.0/SHA256SUMS) · [release notes](docs/releases/apps-v0.4.0.md).
 
 Android uses a real installable Chrome PWA; no APK is included. The Apple ZIP contains an **unsigned iPhone/iPad development IPA**, which each user must sign and install using their own Apple Account and xtool. Free-account provisioning expires after seven days. Files/Safari cannot install an IPA directly. Safari Wi-Fi playback requires no Apple Account. Windows installers are unsigned and Mac packages are not notarized; publishing a release does not add platform signing trust. Keep OS protections enabled. Historical installer files under `installers/` are not this update.
 
@@ -156,7 +184,7 @@ Additional regression fixes preserve tempo across swung step pairs, let each emb
 ## Published Release Baseline
 
 - desktop app: `0.3.0` · phone/Apple app: `1.7.0`
-- release tag: `apps-v0.3.1` · firmware: `1.2.1`
+- release tag: `apps-v0.4.0` · firmware: `1.3.0`
 - primary branch for release-ready source: `master`
 - firmware build target: ESP32 Arduino core `2.0.14`
 
@@ -248,7 +276,7 @@ Start here:
 3. Download the installer for your computer.
 4. Install BECA.
 5. Restart if a USB serial driver was installed or updated.
-6. Open BECA, connect the device by USB, then install `Included 1.2.1 · works offline` from Setup.
+6. Open BECA, connect the device by USB, then install `Included 1.3.0 · works offline` from Setup.
 
 Signing status: the current Windows installer is unsigned and Mac builds are not notarized. Publishing a GitHub release does not add platform signing trust. Do not disable OS security protections to run BECA; signing and notarization remain publisher work.
 
@@ -269,7 +297,7 @@ On the `Setup` screen:
 
 ### 2. Flash Firmware
 
-1. select `Included 1.2.1 · works offline` in `upload firmware`
+1. select `Included 1.3.0 · works offline` in `upload firmware`
 2. click `install firmware`
 3. wait for flash completion before doing anything else
 
@@ -636,7 +664,7 @@ Choose **Serial MIDI + Aux** in Performance or Control to hear BECA's synth thro
 
 Open **Setup > MIDI Bridge**. Add up to eight splits, choose each destination, input channel (All or 1-16), output channel (Keep or 1-16), inclusive source note range (0-127), and transpose (-48 to +48). Ranges apply before transposition; out-of-range transposed notes are dropped. Splits may layer the same notes or divide the keyboard. Channel controls and pitch bend follow the input-channel filter, independently of note ranges; use separate output channels for independent instruments. MicroFreak mode removes channel-10 percussion and maps melodic notes to channel 1 unless an explicit output channel overrides it.
 
-Enable **4-channel MIDI** with the matching USB firmware to play Notes on channel 1, Chords on 2, Arp on 3, and Drums on 4 at the same time. Each enabled destination receives all four channels using the same plant and clock. Switch it off to resume the selected playing mode and saved splits. The firmware feature defaults to compiled in and can be omitted with `BECA_USB_MIDI_LAYERS=0`. [Desktop and Ableton setup](apps/beca-setup/README.md#four-channel-midi-over-usb)
+Enable **USB multichannel MIDI** for independent instruments on the same USB bridge. Switch it off to resume saved splits. [Desktop and Ableton setup](apps/beca-setup/README.md#multichannel-midi-over-usb)
 
 **Apply splits** validates and updates the running bridge without reopening USB. Newly needed MIDI ports must open successfully before the previous routing is replaced. Held notes are released during changes, stopping, or detected USB loss. **Release MIDI notes** clears routed notes; Aux continues separately. Draft edits survive status refreshes. Applied splits are saved locally and the bridge starts only when requested. If a MIDI destination disappears, refresh outputs and select an available destination; the bridge reports the failure instead of silently selecting another instrument.
 
@@ -687,7 +715,7 @@ Open the device page directly: the published HTTPS app cannot fetch an ESP32's l
 
 ## Instrument layout and UI rules
 
-Notes, Arp, Chords and Drums show only controls used by the selected mode. Drum controls/pads appear only in Drums, arp controls only in Arp, and note probability/repeat controls only in Notes where firmware uses them. Shared pitch, timing and sound controls stay available in applicable modes; hidden controls retain their values. The mode strip, preset bank, master/play controls, plant scope and MIDI feedback form the playing surface. Settings holds network/MAC/hotspot, help, routing and diagnostics.
+Notes, Arp, Chords, Drums, Sampler and CC show only controls used by the selected mode. Drum controls/pads appear only in Drums, arp controls only in Arp, and note probability/repeat controls only in Notes where firmware uses them. Shared pitch, timing and sound controls stay available in applicable modes; hidden controls retain their values. The mode strip, preset bank, master/play controls, plant scope and MIDI feedback form the playing surface. Settings holds network/MAC/hotspot, help, routing and diagnostics.
 
 The [instrument design rules](docs/design/INSTRUMENT_UI.md), [UI copy rules](docs/design/UI_COPY.md), root `agents.md`, and `apps/AGENTS.md` define the instrument, interaction, audio/transport and copy review roles. Run `python3 tools/check_ui_copy.py` after editing visible copy. The interface uses functional labels instead of dashboard summaries, marketing slogans or assistant narration.
 
@@ -702,4 +730,4 @@ The shared browser instrument also offers **Settings → Appearance → Light / 
 
 Connect a MIDI controller to the computer, open **Performance → MIDI controller**, select its input and a BECA control, press **Learn**, then move a knob or press a pad. Learning is silent; move again to play. Pickup avoids value jumps. Mappings remember the input and channel; relative encoders, pitch bend, reverse and note-pad switches are supported. Hidden mode controls keep their saved values. See [mapping and troubleshooting](apps/beca-setup/README.md#midi-controller-mapping-031), [release notes](docs/releases/apps-v0.3.1.md), and the [software review](docs/research/software-review-0.3.1.md).
 
-Desktop 0.3.1 adds notices for future stable updates. Previous desktop versions have no receiver; existing PWA users see Update after the new service worker downloads. Choose Update after playing; audio stops before the app reloads. GitHub subscribers receive release notifications according to their own settings.
+Desktop 0.3.1 checks for a newer release on startup. Choose **Download update** and run the installer once. Versions before 0.3.1 need a manual download. From 0.4.0 onward, choose **Update** after playing. BECA checks the update signature and restarts to install. Allow any system prompts. If verification fails, use **Downloads** and check the release checksum. Phone web app users can reopen online and choose **Update**. The Apple development IPA requires signing and reinstalling.

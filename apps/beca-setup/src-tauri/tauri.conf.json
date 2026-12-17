@@ -1,13 +1,20 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "BECA",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "identifier": "com.fattyrecording.beca.setup",
   "build": {
     "beforeDevCommand": "npm run dev",
     "beforeBuildCommand": "npm run build",
     "devUrl": "http://localhost:1420",
     "frontendDist": "../dist"
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI3NUM4ODFEMjMzMTI4MjgKUldRb0tERWpIWWhjSjg2cWlLZ1Y2cTkxcVJVWXIvVjZtSkVNRmU3VnluaE91czJST005dU1ndE0K",
+      "windows": { "installMode": "passive" }
+    }
   },
   "app": {
     "windows": [
