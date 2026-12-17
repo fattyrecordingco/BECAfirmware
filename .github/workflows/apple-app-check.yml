@@ -3,13 +3,19 @@ permissions:
   contents: read
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Mac simulator host
+        type: choice
+        options: [macos-15-intel, macos-15, macos-latest]
   push:
     paths: ['apps/beca-apple/**', 'apps/beca-phone/**', '.github/workflows/apple-app-check.yml']
   pull_request:
     paths: ['apps/beca-apple/**', 'apps/beca-phone/**', '.github/workflows/apple-app-check.yml']
 jobs:
   native:
-    runs-on: macos-latest
+    # Keep simulator checks available when the Apple Silicon pool is at capacity.
+    runs-on: ${{ inputs.runner || (github.ref_type == 'tag' && 'macos-latest' || 'macos-15-intel') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
