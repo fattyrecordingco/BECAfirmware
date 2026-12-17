@@ -39,7 +39,7 @@ def main():
                 if not any(item.isfile() and ".app/Contents/MacOS/" in item.name and item.mode & 0o111 for item in bundle):
                     raise ValueError(f"No desktop app in {name}")
             path.write_bytes(source.read_bytes())
-        subprocess.run(["node", str(cli), "signer", "sign", str(path)], check=True,
+        subprocess.run(["node", str(cli), "signer", "sign", "--app-version", version, str(path)], check=True,
                        stdout=subprocess.DEVNULL)
         signature = Path(str(path) + ".sig").read_text().strip()
         record = base64.b64decode(signature).splitlines()[1]

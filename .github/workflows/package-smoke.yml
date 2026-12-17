@@ -1,0 +1,120 @@
+name: Test BECA packages
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Test Android or the published desktop packages
+        type: choice
+        options: [android, desktop]
+      version:
+        description: Desktop release version
+        default: "0.4.0"
+        type: string
+permissions:
+  contents: read
+
+jobs:
+  android:
+    if: inputs.platform == 'android'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build phone files
+        working-directory: apps/beca-phone
+        run: npm ci && npm run build
+      - name: Run BECA in Android Chrome
+        working-directory: apps/beca-phone
+        run: |
+          set -eu
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sudo chown "$USER" /dev/kvm
+          image="system-images;android-35;google_apis_playstore;x86_64"
+          sdkmanager --install "emulator" "platform-tools" "$image" > "$RUNNER_TEMP/sdk.log"
+          echo no | avdmanager create avd --name beca --device pixel_6 --package "$image"
+          emulator -avd beca -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect > "$RUNNER_TEMP/avd.log" 2>&1 &
+          trap 'tail -20 "$RUNNER_TEMP/avd.log"; adb emu kill || true' EXIT
+          timeout 150 adb wait-for-device
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          adb shell input keyevent 82
+          adb shell pm path com.android.chrome
+          adb shell am force-stop com.android.chrome
+          adb shell am set-debug-app --persistent com.android.chrome
+          adb shell 'echo "chrome --disable-fre --no-first-run --disable-default-browser-promo --disable-search-engine-choice-screen" > /data/local/tmp/chrome-command-line'
+          python3 -m http.server 8170 --bind 127.0.0.1 --directory dist > "$RUNNER_TEMP/http.log" 2>&1 &
+          adb reverse tcp:8170 tcp:8170
+          adb forward tcp:9222 localabstract:chrome_devtools_remote
+          adb shell am start -W -a android.intent.action.VIEW -d http://127.0.0.1:8170/ com.android.chrome
+          curl --retry 20 --retry-delay 2 --retry-all-errors --fail http://127.0.0.1:9222/json/version
+          node ../../tools/release/android-smoke.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-Chrome
+          path: apps/beca-phone/android-*.png
+
+  desktop:
+    if: inputs.platform == 'desktop'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-15, arch: aarch64}
+          - {os: macos-15-intel, arch: x64}
+          - {os: ubuntu-22.04, arch: amd64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      VERSION: ${{ inputs.version }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - name: Verify published installer checksums
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release download "apps-v$VERSION" --repo "$GITHUB_REPOSITORY" -p SHA256SUMS -p "BECA_${VERSION}_${ARCH}.*"
+          for file in BECA_*; do
+            grep -F "  $file" SHA256SUMS | grep -F -x "$(shasum -a 256 "$file")"
+          done
+      - name: Start desktop app from the Mac disk image
+        if: runner.os == 'macOS'
+        run: |
+          set -eu
+          volume="$RUNNER_TEMP/BECA"
+          mkdir "$volume"
+          hdiutil attach BECA_*.dmg -mountpoint "$volume" -nobrowse
+          ditto "$volume/BECA.app" "$RUNNER_TEMP/BECA.app"
+          hdiutil detach "$volume"
+          cd "$RUNNER_TEMP/BECA.app/Contents"
+          Resources/binaries/esptool version
+          test -s Resources/resources/firmware/bench.bin
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' Info.plist)
+          "MacOS/$exe" &
+          pid=$!
+          sleep 12
+          kill -0 "$pid"
+          kill -TERM "$pid"
+      - name: Run Debian and AppImage builds
+        if: runner.os == 'Linux'
+        run: |
+          set -eu
+          sudo apt-get update -q
+          sudo apt-get install -y xvfb ./*.deb
+          dpkg-deb -c BECA_*.deb | grep -E 'esptool|bench.bin'
+          tool=$(dpkg -L "$(dpkg-deb -f BECA_*.deb Package)" | grep '/binaries/esptool$')
+          "$tool" version
+          chmod +x BECA_*.AppImage
+          ./BECA_*.AppImage --appimage-extract >/dev/null
+          "$(find squashfs-root -name esptool -type f -print -quit)" version
+          for app in /usr/bin/beca-setup ./squashfs-root/AppRun; do
+            if ! test -x "$app"; then app=$(dpkg -L "$(dpkg-deb -f BECA_*.deb Package)" | grep '^/usr/bin/' | head -1); fi
+            xvfb-run -a bash -ec '"$1" & pid=$!; sleep 12; kill -0 "$pid"; kill -TERM "$pid"' _ "$app"
+          done
