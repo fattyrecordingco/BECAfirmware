@@ -1,0 +1,85 @@
+name: Build Apple Silicon on Intel
+on:
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: Tagged installer run with a successful firmware artifact
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  mac:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_RUN: ${{ inputs.source_run }}
+      TARGET: aarch64-apple-darwin
+    steps:
+      - name: Identify the release tag
+        run: |
+          set -eu
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          info=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN")
+          test "$(jq -r .event <<< "$info")" = push
+          test "$(jq -r .path <<< "$info")" = .github/workflows/setup-installer-release.yml
+          tag=$(jq -r .head_branch <<< "$info")
+          [[ "$tag" =~ ^apps-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "SHA=$(jq -r .head_sha <<< "$info")" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - name: Stage the standard firmware and arm64 serial tools
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$SHA"
+          cd apps/beca-setup
+          npm ci
+          test "apps-v$(node -p 'require("./package.json").version')" = "$TAG"
+          gh run download "$SOURCE_RUN" -n beca-firmware -D src-tauri/resources/firmware
+          cd src-tauri/resources/firmware
+          mv beca-*-merged.bin beca-merged.bin
+          test -s bench.bin && test -s bench.sha256
+          cd ../../binaries
+          curl -fsSL --retry 3 https://github.com/espressif/esptool/releases/download/v5.2.0/esptool-v5.2.0-macos-arm64.tar.gz -o "$RUNNER_TEMP/esp.tgz"
+          echo "2b45270273ff96b6394bd6e317b153cf4a42869ca917d2bcebafc9a3cdac0e1e  $RUNNER_TEMP/esp.tgz" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/tools"
+          tar -xzf "$RUNNER_TEMP/esp.tgz" -C "$RUNNER_TEMP/tools"
+          install -m 755 "$(find "$RUNNER_TEMP/tools" -name esptool -type f -print -quit)" esptool
+      - name: Cross-compile the desktop tools
+        run: |
+          cargo build --locked --release --target "$TARGET" -p beca-bridge -p beca-flasher
+          cargo install espflash --locked --version 4.2.0 --target "$TARGET"
+          cp "target/$TARGET/release/beca-bridge" "target/$TARGET/release/beca-flasher" ~/.cargo/bin/espflash apps/beca-setup/src-tauri/binaries/
+      - name: Build and verify the arm64 app and disk image
+        working-directory: apps/beca-setup
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+        run: |
+          npm run tauri -- build --target "$TARGET"
+          cd "../../target/$TARGET/release/bundle"
+          hdiutil verify dmg/*.dmg
+          cd macos
+          for bin in BECA.app/Contents/MacOS/* BECA.app/Contents/Resources/binaries/{esptool,espflash,beca-bridge,beca-flasher}; do
+            test -x "$bin"
+            lipo -verify_arch arm64 "$bin"
+          done
+          test -s BECA.app/Contents/Resources/resources/firmware/bench.bin
+          COPYFILE_DISABLE=1 tar -czf "BECA_${TAG#apps-v}_aarch64.app.tar.gz" BECA.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beca-setup-macos-15
+          path: |
+            target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+            target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz
+          if-no-files-found: error
