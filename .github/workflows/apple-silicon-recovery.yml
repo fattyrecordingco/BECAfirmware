@@ -72,7 +72,7 @@ jobs:
           cd macos
           for bin in BECA.app/Contents/MacOS/* BECA.app/Contents/Resources/binaries/{esptool,espflash,beca-bridge,beca-flasher}; do
             test -x "$bin"
-            lipo -verify_arch arm64 "$bin"
+            lipo "$bin" -verify_arch arm64
           done
           test -s BECA.app/Contents/Resources/resources/firmware/bench.bin
           COPYFILE_DISABLE=1 tar -czf "BECA_${TAG#apps-v}_aarch64.app.tar.gz" BECA.app

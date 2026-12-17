@@ -101,7 +101,13 @@ jobs:
           hdiutil attach BECA_*.dmg -mountpoint "$volume" -nobrowse
           ditto "$volume/BECA.app" "$RUNNER_TEMP/BECA.app"
           hdiutil detach "$volume"
+          tar -xOzf BECA_*.app.tar.gz BECA.app/Contents/Resources/resources/firmware/bench.bin | cmp - "$RUNNER_TEMP/BECA.app/Contents/Resources/resources/firmware/bench.bin"
           cd "$RUNNER_TEMP/BECA.app/Contents"
+          cpu=$(uname -m)
+          for bin in MacOS/* Resources/binaries/{esptool,espflash,beca-bridge,beca-flasher}; do
+            test -x "$bin"
+            lipo "$bin" -verify_arch "$cpu"
+          done
           Resources/binaries/esptool version
           test -s Resources/resources/firmware/bench.bin
           exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' Info.plist)
