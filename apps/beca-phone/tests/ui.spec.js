@@ -567,7 +567,15 @@ test("insecure device Wi-Fi player renders exact MIDI with the original engine a
         case "/api/synth": payload = mockSynth; break;
         case "/api/plant": payload = { value: plantValue, connected: 1 }; break;
         case "/api/notes": payload = { notes: [] }; break;
-        case "/api/midi": payload = { boot: 1, now: Date.now() >>> 0, next: sequence, lost, events: queue.splice(0) }; lost = false; break;
+        case "/api/midi": {
+          // Generate notes at the device poll. Runner scheduling is not device queue age.
+          const now = Date.now() >>> 0;
+          const events = queue.splice(0).map(([status, note, velocity, age = 0]) =>
+            [++sequence, status, note, velocity, (now - age) >>> 0]);
+          payload = { boot: 1, now, next: sequence, lost, events };
+          lost = false;
+          break;
+        }
         case "/api/set": payload = { ok: 1 }; break;
         default: payload = { ok: 1 };
       }
@@ -596,17 +604,21 @@ test("insecure device Wi-Fi player renders exact MIDI with the original engine a
   await page.locator("#listenButton").click();
   await expect(page.locator("#listenButton")).toHaveAttribute("aria-pressed", "true");
   expect(await page.evaluate(() => window.__wifiFallback)).toBe(true);
-  queue.push([++sequence, 0x90, 70, 100, Date.now() >>> 0]);
+  queue.push([0x90, 70, 100]);
   await expect(page.locator("#midiReadout")).toHaveText("A♯4");
   await expect.poll(() => page.evaluate(() => window.__wifiPeak || 0)).toBeGreaterThan(0.005);
-  queue.push([++sequence, 0x80, 70, 0, Date.now() >>> 0]);
+  queue.push([0x80, 70, 0]);
   await expect(page.locator("#midiReadout")).toHaveText("No notes");
   await expect.poll(() => page.evaluate(() => window.__wifiPeak || 0), { timeout: 10000 }).toBeLessThan(0.001);
-  queue.push([++sequence, 0x90, 70, 100, Date.now() >>> 0]);
+  queue.push([0x90, 70, 100]);
   await expect(page.locator("#midiReadout")).toHaveText("A♯4");
+  await expect.poll(() => page.evaluate(() => window.__wifiPeak || 0)).toBeGreaterThan(0.005);
   lost = true;
   await expect(page.locator("#midiReadout")).toHaveText("No notes");
   await expect.poll(() => page.evaluate(() => window.__wifiPeak || 0)).toBe(0);
+  queue.push([0x90, 70, 100, 500]);
+  await expect(page.locator("#consoleLog")).toContainText("late note stream");
+  await expect(page.locator("#midiReadout")).toHaveText("No notes");
   await page.evaluate(() => scrollTo(0, 0));
   await page.screenshot({ path: testInfo.outputPath("wifi-instrument.png"), fullPage: true });
   expect(errors).toEqual([]);
