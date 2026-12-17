@@ -36,7 +36,15 @@ jobs:
           sudo chown "$USER" /dev/kvm
           image="system-images;android-35;google_apis_playstore;x86_64"
           sdkmanager --install "emulator" "platform-tools" "$image" > "$RUNNER_TEMP/sdk.log"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd --name beca --device pixel_6 --package "$image"
+          avdmanager list avd
+          avd_file=$(find "$RUNNER_TEMP/android" "$HOME" -type f -name beca.ini -print -quit)
+          test -n "$avd_file"
+          export ANDROID_AVD_HOME="$(dirname "$avd_file")"
+          emulator -list-avds | grep -Fx beca
           emulator -avd beca -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect > "$RUNNER_TEMP/avd.log" 2>&1 &
           trap 'tail -20 "$RUNNER_TEMP/avd.log"; adb emu kill || true' EXIT
           timeout 150 adb wait-for-device
